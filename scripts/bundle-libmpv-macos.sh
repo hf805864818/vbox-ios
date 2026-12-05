@@ -67,6 +67,14 @@ for dylib in "${DYLIBS[@]}"; do
   if [[ "$current_id" != "@rpath/$base" ]]; then
     install_name_tool -id "@rpath/$base" "$FW/$base"
   fi
+  # 关键：资产里的 libmpv.dylib 及其同组依赖，LC_LOAD_DYLIB 写的是
+  # `@rpath/libass.dylib` 这类相对名，但 LC_RPATH 只登记了构建机上的 nix 绝对路径
+  # （/nix/store/...、/opt/homebrew/lib）→ 在 CI/用户机上 @rpath 解析不到同目录的
+  # dylib，dlopen 直接报 "Library not loaded: @rpath/libass.dylib"。
+  # 补一条 `@loader_path`，让 @rpath 落到「库自身所在目录」（即 Contents/Frameworks）。
+  if ! otool -l "$FW/$base" | grep -q 'path @loader_path'; then
+    install_name_tool -add_rpath "@loader_path" "$FW/$base"
+  fi
   count=$((count + 1))
 done
 echo "✅ 已拷入 $count 个 dylib → $FW"
