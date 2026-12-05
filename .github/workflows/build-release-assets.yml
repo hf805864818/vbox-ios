@@ -346,14 +346,15 @@ jobs:
       - name: Bundle JSC dylib into app (Q-04)
         run: bash scripts/bundle-jsc-macos.sh --config Release
 
-      - name: Bundle libmpv dylib set into app Frameworks
-        run: |
-          APP="$(ls -d build/macos/Build/Products/Release/*.app | head -1)"
-          mkdir -p "$APP/Contents/Frameworks"
-          # D28：macOS 为动态库集合（libmpv.dylib + @rpath/libav*.dylib 等同组依赖），
-          # 整组拷入 Frameworks，由 App 主二进制的 @executable_path/../Frameworks rpath 解析。
-          cp .mpv-cache/*.dylib "$APP/Contents/Frameworks/"
-          ls -lh "$APP/Contents/Frameworks/"
+      # Wave G · R-渲3：libmpv 动态库集合随 App 分发。改调统一脚本（与
+      # flutter-check 的 debug 路径同一份逻辑），除整组拷贝外还会：
+      #   ① 给每个 dylib 补 `@loader_path` rpath —— 资产里的同组依赖写成
+      #      `@rpath/libav*.dylib`，但 LC_RPATH 只有构建机的 nix 绝对路径，
+      #      不补则用户机上 dlopen 报 `Library not loaded: @rpath/libass.dylib`；
+      #   ② ad-hoc 重签嵌套 dylib；
+      #   ③ dlopen + mpv_create 冒烟（发布包同样把「加载不了」暴露在 CI）。
+      - name: Bundle libmpv dylib set into app Frameworks (R-渲3)
+        run: bash scripts/bundle-libmpv-macos.sh --config Release
 
       # ND-02-desktop：Node 引擎随 App 分发（Contents/MacOS/noderuntime/node，
       # 探测链 ② 落点）——须在统一 re-sign 之前（re-sign 覆盖嵌套二进制签名）。
