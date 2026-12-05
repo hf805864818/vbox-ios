@@ -13,7 +13,10 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+// 注意：`SingleActivator` 定义在 `flutter/widgets.dart`（经 material 导出），
+// **不在 services 里**，放进 show 列表会直接编译失败（本轮自检抓到的坑）。
+import 'package:flutter/services.dart'
+    show Clipboard, ClipboardData, LogicalKeyboardKey;
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -102,6 +105,15 @@ class _SearchPageState extends State<SearchPage> {
   bool _searched = false;
   final List<VodItem> _results = <VodItem>[];
 
+  /// 历史展示条数上限（对齐 iOS 写入即裁到 10 条）。
+  static const int _maxHistoryWords = 10;
+
+  /// 结果内容限宽（桌面宽窗口适配；仅约束视觉宽度，不影响手机端）。
+  static const double _maxResultWidth = 820;
+
+  /// 连续空白（组名归一用；提到静态常量，避免逐条结果重复编译正则）。
+  static final RegExp _whitespace = RegExp(r'\s+');
+
   /// 搜索代际（每发起一次新搜索自增）。
   ///
   /// 用于丢弃过期任务：连点提交、搜索中清空输入（[_backToEmpty]）、切源重搜都会
@@ -177,7 +189,10 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Future<void> _loadHistory() async {
-    final Result<List<String>> result = await _history.recent();
+    // 对齐 iOS `performSearch`（MainViews.swift L1712-L1719）：搜索历史只保留
+    // 最近 10 条。旧实现按 `recent()` 缺省取 20 条，与 iOS 显示条数不一致。
+    final Result<List<String>> result =
+        await _history.recent(limit: _maxHistoryWords);
     if (!mounted) return;
     final List<String> words = result.valueOrNull ?? const <String>[];
     setState(() => _historyWords = words);
@@ -533,29 +548,77 @@ class _SearchPageState extends State<SearchPage> {
     });
   }
 
+  /// 是否跑在 `flutter_test` 环境（测试框架注入 `FLUTTER_TEST` 环境变量）。
+  ///
+  /// 测试环境禁用「进页自动聚焦」：输入框获得焦点后光标闪烁会持续排帧，
+  /// 让 golden / widget 测试里的 `pumpAndSettle` 无法收敛。
+  bool get _isTestHarness => Platform.environment['FLUTTER_TEST'] != null;
+
+  /// 桌面端判定（Windows / macOS / Linux）。
+  ///
+  /// 只用于「桌面习惯」类增强（键盘快捷键、进页自动聚焦搜索框），不参与布局：
+  /// 移动端保持 iOS 行为（无物理键盘、进页不弹输入法）。
+  bool get _isDesktop =>
+      Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+
+  /// Esc：有输入或停在结果态 → 清空并退回空态；已是空态 → 取消聚焦。
+  void _handleEscape() {
+    if (_controller.text.isEmpty && !_searched) {
+      _focus.unfocus();
+      return;
+    }
+    _controller.clear();
+    _backToEmpty();
+  }
+
+  /// Ctrl/⌘+F：聚焦搜索框（桌面端习惯；iOS 无此概念）。
+  void _focusSearch() => _focus.requestFocus();
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      // 顶栏对齐 iOS `MainViews.swift SearchView`（L1360-L1414）：
-      // 搜索框（放大镜 + 清除）→ 豆瓣排行榜入口（chart.bar.fill）→ 提交（arrow）。
-      appBar: AppBar(
-        titleSpacing: VboxSpacing.md,
-        title: _buildSearchField(),
-        // 对齐 iOS `SearchView`（L1362-L1414）：顶栏恒为「搜索框 + 豆瓣排行榜入口 +
-        // 提交钮」，搜索结果态亦然（iOS 主搜索页无「取消」按钮，退出结果态靠清空输入 /
-        // 返回上页）。
-        actions: <Widget>[
-          _buildRankingButton(),
-          _buildSubmitButton(),
-        ],
-      ),
-      // 搜索调试面板固定在搜索框下方（对齐 iOS L1425-L1480：
-      // `show_search_debug` 开启且日志非空时显示）。
-      body: Column(
-        children: <Widget>[
-          if (_debugEnabled && _debugLogs.isNotEmpty) _buildDebugPanel(),
-          Expanded(child: _searched ? _buildResultState() : _buildEmptyState()),
-        ],
+    // 桌面端补键盘快捷键（iOS 靠左边缘手势 / 系统返回，无对应需求）。
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.escape): _handleEscape,
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+            _focusSearch,
+        const SingleActivator(LogicalKeyboardKey.keyF, meta: true):
+            _focusSearch,
+      },
+      child: Scaffold(
+        // 顶栏对齐 iOS `MainViews.swift SearchView`（L1360-L1414）：
+        // 搜索框（放大镜 + 清除）→ 豆瓣排行榜入口（chart.bar.fill）→ 提交（arrow）。
+        appBar: AppBar(
+          titleSpacing: VboxSpacing.md,
+          title: _buildSearchField(),
+          // 对齐 iOS `SearchView`（L1362-L1414）：顶栏恒为「搜索框 + 排行榜入口 +
+          // 提交钮」，搜索结果态亦然（iOS 主搜索页无「取消」按钮）。
+          actions: <Widget>[
+            _buildRankingButton(),
+            _buildSubmitButton(),
+          ],
+        ),
+        // 搜索调试面板固定在搜索框下方（对齐 iOS L1425-L1480：
+        // `show_search_debug` 开启且日志非空时显示）。
+        body: Column(
+          children: <Widget>[
+            if (_debugEnabled && _debugLogs.isNotEmpty) _buildDebugPanel(),
+            // 对齐 iOS `.animation(.easeInOut(duration: 0.2), value: isSearching)`：
+            // 空态 ↔ 加载态 ↔ 结果态切换不再硬切（旧实现直接换 child）。
+            Expanded(
+              child: AnimatedSwitcher(
+                // 进入「搜索中」这一刻必须**瞬时**切换：若走 200ms 淡出，
+                // 空态里的「全部站点 (N)」会在淡出期间继续挂在屏幕上，
+                // 等于把上一轮修掉的「闪一下全部站点」换成了「淡出 200ms」。
+                // 其余切换（加载 → 结果、结果 → 空态）保留 iOS 的 0.2s 过渡。
+                duration: (_loading && _results.isEmpty)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 200),
+                child: _searched ? _buildResultState() : _buildEmptyState(),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -727,7 +790,10 @@ class _SearchPageState extends State<SearchPage> {
             child: TextField(
               controller: _controller,
               focusNode: _focus,
-              autofocus: false,
+              // 桌面端进页即聚焦（顺手让快捷键有焦点落点）；移动端不聚焦，
+              // 避免一进搜索页就弹输入法（对齐 iOS）；测试环境不聚焦（见
+              // [_isTestHarness]）。
+              autofocus: _isDesktop && !_isTestHarness,
               textInputAction: TextInputAction.search,
               decoration: const InputDecoration(
                 hintText: '搜索影片、剧集',
@@ -735,6 +801,13 @@ class _SearchPageState extends State<SearchPage> {
                 isDense: true,
               ),
               onSubmitted: _submit,
+              // 对齐 iOS `SearchView` L1368-L1375：`onChange` 里判空即
+              // `resetSearchState()`。桌面端「Ctrl+A + Delete」删空输入后必须
+              // 立刻退回空态，否则会停在结果页而输入框是空的。
+              // 注意：`controller.clear()`/`text=` 属程序化赋值，不触发此回调。
+              onChanged: (String value) {
+                if (value.trim().isEmpty && _searched) _backToEmpty();
+              },
             ),
           ),
           ValueListenableBuilder<TextEditingValue>(
@@ -892,9 +965,19 @@ class _SearchPageState extends State<SearchPage> {
   /// 豆瓣栏目数据列表（骨架屏 / 卡片行）。
   Widget _buildDoubanList(List<DoubanSubject> items) {
     if (_doubanLoading) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(horizontal: VboxSpacing.lg, vertical: VboxSpacing.md),
-        child: Center(child: CircularProgressIndicator()),
+      // 对齐 iOS `SearchView`（MainViews.swift L1663-L1672）：加载中铺 6 张
+      // 骨架卡，占位高度与真实卡片一致。旧实现只有一个居中转圈，豆瓣区高度
+      // 塌陷 → 下方「全部站点」整块顶到首屏（「搜索时闪出全部站点」的帮凶）。
+      return Padding(
+        padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
+        child: Column(
+          children: <Widget>[
+            for (int i = 0; i < 6; i++) ...<Widget>[
+              const _DoubanSkeletonRow(),
+              const SizedBox(height: VboxSpacing.sm),
+            ],
+          ],
+        ),
       );
     }
     if (items.isEmpty) return const SizedBox.shrink();
@@ -1054,7 +1137,9 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   String _groupLabel(VodItem v) {
-    final String r = v.vodRemarks?.trim() ?? '';
+    // 对齐 iOS `SearchResultsView.grouped`（MainViews.swift L1936-L1938）：
+    // 源名先 trim 再把连续空白折叠成单空格，避免备注带换行/多空格的源被拆成两组。
+    final String r = (v.vodRemarks ?? '').replaceAll(_whitespace, ' ').trim();
     if (r.isNotEmpty) return r;
     final String k = v.engineKey ?? '';
     if (k.isNotEmpty) {
@@ -1109,16 +1194,28 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Widget _buildResultList(List<VodItem> items) {
-    return ListView.builder(
-      padding: const EdgeInsets.all(VboxSpacing.md),
-      itemCount: items.length,
-      itemBuilder: (BuildContext context, int index) {
-        final VodItem vod = items[index];
-        return Padding(
-          padding: const EdgeInsets.only(bottom: VboxSpacing.md),
-          child: _ResultCard(vod: vod, onTap: () => _openDetail(vod)),
-        );
-      },
+    // 桌面端宽窗口适配：内容区限宽居中，避免 1600px 窗口里结果卡横向拉满
+    // （iOS 是窄屏，不存在该问题）。
+    // 只在桌面端生效：大屏 Android 平板（1024~1280）若也被限到 820，会凭空
+    // 多出两侧留白，反而偏离 iOS 的满宽观感。
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: _isDesktop ? _maxResultWidth : double.infinity,
+        ),
+        child: ListView.builder(
+          padding: const EdgeInsets.all(VboxSpacing.md),
+          itemCount: items.length,
+          itemBuilder: (BuildContext context, int index) {
+            final VodItem vod = items[index];
+            return Padding(
+              padding: const EdgeInsets.only(bottom: VboxSpacing.md),
+              child: _ResultCard(vod: vod, onTap: () => _openDetail(vod)),
+            );
+          },
+        ),
+      ),
     );
   }
 
@@ -1170,6 +1267,57 @@ class _SourceTile extends StatelessWidget {
         ),
       ),
       onTap: onTap,
+    );
+  }
+}
+
+/// 豆瓣加载骨架卡（对齐 iOS `DoubanSkeletonCardItem`：与真实卡片同高）。
+class _DoubanSkeletonRow extends StatelessWidget {
+  const _DoubanSkeletonRow();
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final Color base = scheme.surfaceContainerHighest;
+    Widget line(double width, double height) => SizedBox(
+          width: width,
+          height: height,
+          child: ShimmerBox(color: base, borderRadius: BorderRadius.circular(4)),
+        );
+    return Container(
+      padding: const EdgeInsets.all(VboxSpacing.sm),
+      decoration: BoxDecoration(
+        color: base.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          SizedBox(
+            width: 70,
+            height: 95,
+            child: ShimmerBox(
+              color: base,
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+          const SizedBox(width: VboxSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                line(double.infinity, 14),
+                const SizedBox(height: 8),
+                line(80, 12),
+                const SizedBox(height: 8),
+                line(double.infinity, 12),
+                const SizedBox(height: 6),
+                line(140, 12),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -45,10 +45,43 @@ class SearchHistoryRepositoryImpl implements SearchHistoryRepository {
         keyword: keyword.trim(),
         searchedAt: TimeUtils.nowUnixSeconds(),
       );
-      return Success<int>(await _db.insertSearchHistory(entry));
+      // 同词去重（对齐 iOS：`if !searchHistory.contains(searchText)` 才写入）：
+      // 先删同关键词旧行再插入，使「最近 10 条」的槽位不被重复词占满。
+      await _db.delete(
+        _table,
+        where: 'keyword = ?',
+        whereArgs: <Object?>[entry.keyword],
+      );
+      final int id = await _db.insertSearchHistory(entry);
+      // 对齐 iOS `SearchView.performSearch`（MainViews.swift L1712-L1719）：
+      // 写入即裁剪，历史只留最近 [maxEntries] 条。旧实现不裁剪，库内无限增长。
+      await _pruneBeyondLimit();
+      return Success<int>(id);
     } catch (e) {
       return Err<int>(Failure.from(e));
     }
+  }
+
+  /// 历史保留条数（对齐 iOS 的 10 条上限）。
+  static const int maxEntries = 10;
+
+  /// 裁剪超出 [maxEntries] 的旧记录（按 `searchedAt` 倒序保留最新）。
+  Future<void> _pruneBeyondLimit() async {
+    // 一次扫 1000 条：正常用户历史最多几十条，一次即可收敛；
+    // 极老库里超过 1000 条时，下一次搜索会继续裁剪（不会卡住，只是分几次清完）。
+    final List<Map<String, Object?>> stale = await _db.queryAll(
+      _table,
+      orderBy: 'searchedAt DESC, id DESC',
+      limit: 1000,
+      offset: maxEntries,
+    );
+    final List<Object?> ids = stale
+        .map((Map<String, Object?> r) => r['id'])
+        .whereType<int>()
+        .toList(growable: false);
+    if (ids.isEmpty) return;
+    final String placeholders = List<String>.filled(ids.length, '?').join(',');
+    await _db.delete(_table, where: 'id IN ($placeholders)', whereArgs: ids);
   }
 
   @override
