@@ -295,9 +295,9 @@ class NodeCredentialSyncService {
             if (v is String && v.isNotEmpty) values[field.nodeField] = v;
           }
           if (values.isEmpty) continue;
-          all[entry.value] =
-              _upsert(all[entry.value], entry.value, values, spec);
-          pulled.add(entry.value);
+          if (_mergeCredential(all, entry.value, values, spec)) {
+            pulled.add(entry.value);
+          }
         }
       }
     } catch (e) {
@@ -314,8 +314,9 @@ class NodeCredentialSyncService {
         final NodeCredentialProviderSpec? spec =
             nodeManagedProviders[entry.key];
         if (spec == null) continue;
-        all[entry.key] = _upsert(all[entry.key], entry.key, entry.value, spec);
-        pulled.add(entry.key);
+        if (_mergeCredential(all, entry.key, entry.value, spec)) {
+          pulled.add(entry.key);
+        }
       }
     } catch (e) {
       errors.add('pull(file): $e');
@@ -363,6 +364,8 @@ class NodeCredentialSyncService {
       };
       bool changed = false;
       for (final NodeCredentialFieldMap field in spec.fields) {
+        // 同 DELETE：设备身份字段保留在配置文件里。
+        if (field.kind == NodeCredentialFieldKind.device) continue;
         if (nodeConfigRemoveAtPath(root, field.dbPath)) changed = true;
       }
       if (!changed) return;
@@ -415,6 +418,9 @@ class NodeCredentialSyncService {
     }
     final List<String> errors = <String>[];
     for (final NodeCredentialFieldMap field in spec.fields) {
+      // 设备身份（139 `device`）不属于登录态：删它会让该盘后续登录缺设备指纹，
+      // 因此「删除授权」只清账号凭据字段。
+      if (field.kind == NodeCredentialFieldKind.device) continue;
       try {
         await _client.requestJson(
           'DELETE',
@@ -428,6 +434,41 @@ class NodeCredentialSyncService {
     await store.remove(type);
     sw.stop();
     return NodeCredentialSyncSummary(errors: errors, duration: sw.elapsed);
+  }
+
+  /// 把一批 Node 字段并入 [all]；**无可用账号密钥则不落库**。
+  ///
+  /// 语义约束（修补「从未登录的盘也出现已授权记录」）：
+  ///   1. [NodeCredentialFieldKind.device] 字段（139 `pan.new139.device`）不参与，
+  ///      Node 自己持有设备身份，本机存了也没人读；
+  ///   2. 迅雷 `pan.thunder.config` 这类 `configPayload` 需内容含登录键才算凭据；
+  ///   3. 合并后仍判不出可用密钥（只有设备/空值）→ 直接丢弃，不产生记录。
+  ///
+  /// 返回是否真正写入（调用方据此决定是否计入 `pulledDrives`）。
+  bool _mergeCredential(
+    Map<String, CloudDriveCredential> all,
+    String driveTypeId,
+    Map<String, String> values,
+    NodeCredentialProviderSpec spec,
+  ) {
+    final Map<String, String> credentialValues = <String, String>{
+      for (final NodeCredentialFieldMap field in spec.fields)
+        if (nodeCredentialFieldIsCredential(field) &&
+            (values[field.nodeField] ?? '').isNotEmpty)
+          field.nodeField: values[field.nodeField]!,
+    };
+    if (credentialValues.isEmpty) return false;
+
+    final CloudDriveCredential merged =
+        _upsert(all[driveTypeId], driveTypeId, credentialValues, spec);
+    final CloudDriveType? type = CloudDriveType.fromId(driveTypeId);
+    // Node 托管盘按 provider 规格判定（含 extra:*）；判不出密钥就丢弃，
+    // 否则会重现「设备指纹被当成已授权账号」的问题。
+    final bool usable =
+        type != null && credentialHasUsableSecret(type, merged);
+    if (!usable) return false;
+    all[driveTypeId] = merged;
+    return true;
   }
 
   /// 合并 Node 侧字段到本机凭据（统一标记 `valid` + 同步说明）。

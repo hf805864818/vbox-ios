@@ -10,20 +10,47 @@
 /// 本文件只承载**纯领域**语义（映射表 / 槽位读写 / 摘要），不含 Flutter 与 IO 依赖。
 library;
 
+import 'dart:convert';
+
 import 'cloud_drive.dart';
+
+/// Node 侧字段的语义分类（Flutter 侧新增，iOS 无对应物 —— 见 [NodeCredentialFieldKind]）。
+///
+/// 背景：`wexfnwconfig.json` 里混着**设备身份**与**账号凭据**两种字段，
+/// 早前 pull 一律落库，导致「从未登录的盘」也出现凭据记录（用户可见的
+/// 「已授权账号」假阳性）。区分语义后：
+/// - [device]：纯设备指纹（如 139 `pan.new139.device`）→ **永不算凭据、不落库**；
+/// - [configPayload]：JSON 载荷（如迅雷 `pan.thunder.config`）→ 内容含登录键才算凭据；
+/// - [secret]：直接就是账号凭据（cookie / token / session / account …）。
+enum NodeCredentialFieldKind {
+  /// 直接是账号凭据。
+  secret,
+
+  /// 纯设备身份，不参与授权判定（Node 自己持有该配置）。
+  device,
+
+  /// JSON 载荷：需要按内容判定是否含登录态（迅雷 config 同时承载设备与登录态）。
+  configPayload,
+}
+
+/// 单字段是否可能承载账号凭据（`device` 一律否）。
+bool nodeCredentialFieldIsCredential(NodeCredentialFieldMap field) =>
+    field.kind != NodeCredentialFieldKind.device;
 
 /// Node 侧单字段映射。
 ///
 /// 对齐 iOS `NodeCredentialSyncService.FieldMap`：
 /// - [nodeField]：Node bundle 侧字段名（PUT / DELETE 的路径末段）；
 /// - [keychainSlot]：本机凭据落点，取值 `cookie` 或 `extra:<key>`；
-/// - [dbPath]：`wexfnwconfig.json` 中的嵌套存储路径段。
+/// - [dbPath]：`wexfnwconfig.json` 中的嵌套存储路径段；
+/// - [kind]：字段语义（Flutter 侧新增，默认 [NodeCredentialFieldKind.secret]）。
 class NodeCredentialFieldMap {
   /// 构造。
   const NodeCredentialFieldMap({
     required this.nodeField,
     required this.keychainSlot,
     required this.dbPath,
+    this.kind = NodeCredentialFieldKind.secret,
   });
 
   /// Node bundle 字段名。
@@ -34,6 +61,9 @@ class NodeCredentialFieldMap {
 
   /// `wexfnwconfig.json` 存储路径段。
   final List<String> dbPath;
+
+  /// 字段语义（默认 [NodeCredentialFieldKind.secret]）。
+  final NodeCredentialFieldKind kind;
 }
 
 /// Node 提供方规格（bundle 侧 provider + 字段集）。
@@ -98,6 +128,8 @@ const Map<String, NodeCredentialProviderSpec> nodeManagedProviders =
         nodeField: 'device',
         keychainSlot: 'extra:device',
         dbPath: <String>['pan', 'new139', 'device'],
+        // 纯设备指纹（HONOR MAG-AN00 那套 deviceId/deviceInfo），不是账号凭据。
+        kind: NodeCredentialFieldKind.device,
       ),
     ],
   ),
@@ -133,6 +165,9 @@ const Map<String, NodeCredentialProviderSpec> nodeManagedProviders =
         nodeField: 'config',
         keychainSlot: 'extra:config',
         dbPath: <String>['pan', 'thunder', 'config'],
+        // 迅雷 config 同时承载「设备注册信息」与「登录态」（node 侧
+        // `/pan/thunder/config` 是登录写入点）→ 必须按内容判定，不能一刀切。
+        kind: NodeCredentialFieldKind.configPayload,
       ),
     ],
   ),
@@ -319,6 +354,69 @@ String? nodeCredentialSlotValue(CloudDriveCredential credential, String slot) {
     return credential.extra[slot.substring('extra:'.length)];
   }
   return null;
+}
+
+/// 凭据是否持有「可用账号密钥」（含 `extra:*`，按 provider 规格判定）。
+///
+/// 与 `CloudDriveCredential.hasSecret` 的差别：后者只看
+/// `refreshToken / cookie / accessToken` 三个主字段，而 Node 托管盘的密钥多数落在
+/// `extra:<key>`（如 139 `extra:session`、迅雷 `extra:config`），按 `hasSecret` 判会
+/// 把**真登录**误判成未登录；且早前会把**纯设备字段**误判成已授权。本函数是唯一判据：
+/// - 非 Node 托管盘 → 沿用 [CloudDriveCredential.hasSecret]；
+/// - Node 托管盘 → 任一 `secret` 槽位有值，或 `configPayload` 内容含登录键。
+bool credentialHasUsableSecret(
+  CloudDriveType type,
+  CloudDriveCredential? credential,
+) {
+  if (credential == null) return false;
+  final NodeCredentialProviderSpec? spec = nodeManagedProviders[type.id];
+  if (spec == null) return credential.hasSecret;
+  for (final NodeCredentialFieldMap field in spec.fields) {
+    final String value =
+        (nodeCredentialSlotValue(credential, field.keychainSlot) ?? '').trim();
+    if (value.isEmpty) continue;
+    // 设备身份不算凭据（139 `extra:device`）。
+    if (field.kind == NodeCredentialFieldKind.device) continue;
+    // 混装 JSON：只有含登录键才算（迅雷 `extra:config`）。
+    if (field.kind == NodeCredentialFieldKind.configPayload) {
+      if (nodeConfigPayloadHasLoginState(value)) return true;
+      continue;
+    }
+    return true;
+  }
+  // 兜底：历史数据可能把密钥写在主字段（cookie / accessToken）。
+  return credential.hasSecret;
+}
+
+/// `configPayload` 内容是否含登录态（迅雷 config 这类「设备 + 登录态」混装 JSON）。
+///
+/// 判定键取 node 侧登录写入的最小集合（会话/用户/令牌），设备字段
+/// （deviceId / deviceSign / peerId / authVersion …）一律不算。
+bool nodeConfigPayloadHasLoginState(String payload) {
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(payload);
+  } on FormatException {
+    return false;
+  }
+  if (decoded is! Map) return false;
+  const Set<String> loginKeys = <String>{
+    'cookie',
+    'sessionid',
+    'sessionId',
+    'userid',
+    'userId',
+    'username',
+    'userName',
+    'token',
+    'accessToken',
+    'refreshToken',
+    'vip',
+  };
+  for (final Object? key in decoded.keys) {
+    if (loginKeys.contains('$key')) return true;
+  }
+  return false;
 }
 
 /// 写回凭据槽位（返回新凭据；槽位非法原样返回）。

@@ -14,6 +14,7 @@ library;
 import 'dart:convert';
 
 import '../../../domain/entities/cloud/cloud_drive.dart';
+import '../../../domain/entities/cloud/node_credential_sync.dart';
 import 'prefs_manager.dart';
 
 /// 网盘凭据存储。
@@ -94,6 +95,32 @@ class CloudDriveCredentialStore {
 
   /// 清空全部凭据（谨慎：授权中心「全部登出」用）。
   Future<void> clear() async => _prefs.remove(storageKey);
+
+  /// 清理「无可用账号密钥」的历史空壳记录（老数据迁移用）。
+  ///
+  /// 背景：早前 `NodeCredentialSyncService.pull()` 会把 `wexfnwconfig.json` 里的
+  /// **设备指纹**（139 `pan.new139.device`、迅雷 `pan.thunder.config` 的设备段）
+  /// 一并落库，导致「从未登录过的盘」在授权中心显示成已授权账号。修复后新数据
+  /// 不再写入，老数据由本方法清理。
+  ///
+  /// 判定走 [credentialHasUsableSecret]（Node 托管盘按 provider 规格，含 `extra:*`）：
+  /// 真登录的 139（`extra:session`）、迅雷（config 含登录态）、夸克 / UC 等一律保留，
+  /// 只删「只有设备字段 / 空值」的记录。未知 driveType 不动，避免误删。
+  Future<int> pruneWithoutUsableSecret() async {
+    final Map<String, CloudDriveCredential> all = await loadAll();
+    if (all.isEmpty) return 0;
+    int removed = 0;
+    all.removeWhere((String key, CloudDriveCredential credential) {
+      final CloudDriveType? type = CloudDriveType.fromId(key);
+      if (type == null) return false;
+      if (credentialHasUsableSecret(type, credential)) return false;
+      removed += 1;
+      return true;
+    });
+    if (removed == 0) return 0;
+    await saveAll(all);
+    return removed;
+  }
 
   /// 是否已持有可用密钥（授权中心「已获取」判定）。
   Future<bool> hasCredentials(CloudDriveType type) async =>

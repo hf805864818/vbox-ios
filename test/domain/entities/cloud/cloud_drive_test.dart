@@ -192,10 +192,10 @@ void main() {
       );
     });
 
-    test('displayName 优先 userName，否则「已授权账号」', () {
+    test('displayName 优先 userName，否则「未命名凭据」', () {
       expect(_cred(userName: '张三').displayName, '张三');
-      expect(_cred(userName: '').displayName, '已授权账号');
-      expect(_cred().displayName, '已授权账号');
+      expect(_cred(userName: '').displayName, '未命名凭据');
+      expect(_cred().displayName, '未命名凭据');
     });
 
     test('type 由 driveType 反解', () {

@@ -364,6 +364,105 @@ void main() {
       expect(await store.loadAll(), isEmpty);
     });
 
+    test('只含设备字段（139 device / 迅雷 device-only config）→ 不落库', () async {
+      await cfg.writeAsString(jsonEncode(<String, dynamic>{
+        'pan': <String, dynamic>{
+          'new139': <String, dynamic>{
+            'device': jsonEncode(<String, dynamic>{
+              'brand': 'HONOR',
+              'deviceId': '069A036901FE0A415E50F254079341B6',
+            }),
+          },
+          'thunder': <String, dynamic>{
+            'config': jsonEncode(<String, dynamic>{
+              'deviceId': '3ce6c2bc',
+              'deviceSign': 'div101.3ce6c2bc',
+              'peerId': 'f02ab6b2',
+            }),
+          },
+        },
+      }));
+      final NodeCredentialSyncSummary summary = await NodeCredentialSyncService(
+        store: store,
+        client: _FakeClient(),
+        configFilePath: cfg.path,
+      ).pull();
+
+      // 关键回归：设备指纹不再变成「已授权账号」记录。
+      expect(summary.pulledDrives, isEmpty);
+      expect(await store.loadAll(), isEmpty);
+    });
+
+    test('迅雷 config 含登录态 → 落库（不误伤迅雷链路）', () async {
+      await cfg.writeAsString(jsonEncode(<String, dynamic>{
+        'pan': <String, dynamic>{
+          'thunder': <String, dynamic>{
+            'config': jsonEncode(<String, dynamic>{
+              'deviceId': '3ce6c2bc',
+              'cookie': 'UID=1; SESSIONID=s',
+            }),
+          },
+        },
+      }));
+      final NodeCredentialSyncSummary summary = await NodeCredentialSyncService(
+        store: store,
+        client: _FakeClient(),
+        configFilePath: cfg.path,
+      ).pull();
+
+      expect(summary.pulledDrives, <String>['xunlei']);
+      final CloudDriveCredential? xl =
+          await store.credential(CloudDriveType.xunlei);
+      expect(xl, isNotNull);
+      expect(xl!.extra['config'], contains('UID=1'));
+    });
+
+    test('139 session 落库、device 不参与（不产生设备脏数据）', () async {
+      await cfg.writeAsString(jsonEncode(<String, dynamic>{
+        'pan': <String, dynamic>{
+          'new139': <String, dynamic>{
+            'session': 's-token',
+            'device': jsonEncode(<String, dynamic>{'deviceId': 'X'}),
+          },
+        },
+      }));
+      final NodeCredentialSyncSummary summary = await NodeCredentialSyncService(
+        store: store,
+        client: _FakeClient(),
+        configFilePath: cfg.path,
+      ).pull();
+
+      expect(summary.pulledDrives, <String>['139pan']);
+      final CloudDriveCredential? p139 =
+          await store.credential(CloudDriveType.pan139);
+      expect(p139!.extra['session'], 's-token');
+      expect(p139.extra.containsKey('device'), isFalse);
+    });
+
+    test('deleteNodeCredential(139) 保留设备身份字段', () async {
+      await cfg.writeAsString(jsonEncode(<String, dynamic>{
+        'pan': <String, dynamic>{
+          'new139': <String, dynamic>{
+            'session': 's-token',
+            'device': jsonEncode(<String, dynamic>{'deviceId': 'X'}),
+          },
+        },
+      }));
+      await NodeCredentialSyncService(
+        store: store,
+        client: _FakeClient(),
+        configFilePath: cfg.path,
+      ).deleteNodeCredential(CloudDriveType.pan139);
+
+      final Map<String, dynamic> root =
+          jsonDecode(await cfg.readAsString()) as Map<String, dynamic>;
+      final Map<String, dynamic> new139 =
+          (root['pan'] as Map<String, dynamic>)['new139'] as Map<String, dynamic>;
+      // 登录态清掉，设备身份保留（否则该盘后续登录会缺设备指纹）。
+      expect(new139.containsKey('session'), isFalse);
+      expect(new139.containsKey('device'), isTrue);
+    });
+
     test('deleteNodeCredential 兜底清理配置文件字段（保留兄弟键）', () async {
       await cfg.writeAsString(jsonEncode(<String, dynamic>{
         'pan': <String, dynamic>{

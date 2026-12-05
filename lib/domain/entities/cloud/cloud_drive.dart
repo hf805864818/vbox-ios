@@ -284,9 +284,13 @@ class CloudDriveCredential {
   /// 对应的网盘类型（契约值非法时为 null）。
   CloudDriveType? get type => CloudDriveType.fromId(driveType);
 
-  /// 显示名（对齐 iOS `displayName`）：优先 `userName`，否则「已授权账号」。
+  /// 显示名（对齐 iOS `displayName`，兜底文案已修正）。
+  ///
+  /// iOS 兜底为「已授权账号」，会被当成授权状态展示（同步进来的设备指纹记录
+  /// 也会显示成已授权）→ Flutter 侧改为中性的「未命名凭据」，是否真的可用
+  /// 由 `credentialHasUsableSecret` / `isAuthorized` 判定。
   String get displayName =>
-      (userName != null && userName!.isNotEmpty) ? userName! : '已授权账号';
+      (userName != null && userName!.isNotEmpty) ? userName! : '未命名凭据';
 
   /// 主密钥（对齐 iOS `primarySecret`）：refreshToken → cookie → accessToken。
   String? get primarySecret {

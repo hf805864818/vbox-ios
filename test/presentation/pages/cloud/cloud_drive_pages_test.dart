@@ -177,9 +177,10 @@ void main() {
       expect(find.text('已获取'), findsOneWidget);
       // 11 张未授权网盘卡 + Emby 配置卡（批次 C）= 12 枚「未获取」徽标。
       expect(find.text('未获取'), findsNWidgets(12));
-      // 副标题与详情行回退文案都取 displayName（2 处），
-      // 另加「已保存 Token」列表内的账号名（1 处）= 3。
-      expect(find.text('夸友'), findsNWidgets(3));
+      // 副标题与详情行回退文案都取 displayName（2 处）；
+      // 兜底列表行改为「显示名 · 凭据状态」（如「夸友 · 正常」），不再单列账号名。
+      expect(find.text('夸友'), findsNWidgets(2));
+      expect(find.textContaining('夸友 · '), findsOneWidget);
     });
 
     testWidgets('点击「测试」刷新本地检测时间', (WidgetTester tester) async {
