@@ -224,8 +224,10 @@ class DatabaseManager {
 
   /// 最近 N 条搜索关键词（走 v3 建的降序索引）。
   Future<List<SearchHistory>> recentSearches({int limit = 20}) async {
+    // `id DESC` 兜底：同一秒内的多次搜索按写入顺序倒排，保证展示顺序稳定
+    // （此前只按 `searchedAt DESC`，同秒条目顺序由 SQLite 决定，与裁剪结果可能不一致）。
     final rows = await queryAll(SearchHistory.table,
-        orderBy: 'searchedAt DESC', limit: limit);
+        orderBy: 'searchedAt DESC, id DESC', limit: limit);
     return rows.map(SearchHistory.fromMap).toList();
   }
 }

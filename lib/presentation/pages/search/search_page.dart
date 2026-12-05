@@ -13,7 +13,10 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+// 注意：`SingleActivator` 定义在 `flutter/widgets.dart`（经 material 导出），
+// **不在 services 里**，放进 show 列表会直接编译失败（本轮自检抓到的坑）。
+import 'package:flutter/services.dart'
+    show Clipboard, ClipboardData, LogicalKeyboardKey;
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -102,6 +105,21 @@ class _SearchPageState extends State<SearchPage> {
   bool _searched = false;
   final List<VodItem> _results = <VodItem>[];
 
+  /// 历史展示条数上限（对齐 iOS 写入即裁到 10 条）。
+  static const int _maxHistoryWords = 10;
+
+  /// 结果内容限宽（桌面宽窗口适配；仅约束视觉宽度，不影响手机端）。
+  static const double _maxResultWidth = 820;
+
+  /// 连续空白（组名归一用；提到静态常量，避免逐条结果重复编译正则）。
+  static final RegExp _whitespace = RegExp(r'\s+');
+
+  /// 搜索代际（每发起一次新搜索自增）。
+  ///
+  /// 用于丢弃过期任务：连点提交、搜索中清空输入（[_backToEmpty]）、切源重搜都会
+  /// 作废旧一代；旧任务迟到的批次不再并入 `_results`，避免新关键词混进旧结果。
+  int _searchSeq = 0;
+
   /// 结果态左栏当前选中的来源分组（对齐 iOS `SearchResultsView.selectedSource`）。
   String? _selectedSource;
 
@@ -171,7 +189,10 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Future<void> _loadHistory() async {
-    final Result<List<String>> result = await _history.recent();
+    // 对齐 iOS `performSearch`（MainViews.swift L1712-L1719）：搜索历史只保留
+    // 最近 10 条。旧实现按 `recent()` 缺省取 20 条，与 iOS 显示条数不一致。
+    final Result<List<String>> result =
+        await _history.recent(limit: _maxHistoryWords);
     if (!mounted) return;
     final List<String> words = result.valueOrNull ?? const <String>[];
     setState(() => _historyWords = words);
@@ -256,6 +277,8 @@ class _SearchPageState extends State<SearchPage> {
     final String kw = keyword.trim();
     if (kw.isEmpty) return;
     if (!mounted) return;
+    // 本次搜索的代际：任务回收、结果并入前都比对，过期即丢弃。
+    final int seq = ++_searchSeq;
     unawaited(_loadDebugFlag());
     setState(() {
       _searched = true;
@@ -268,29 +291,42 @@ class _SearchPageState extends State<SearchPage> {
     // 搜索调试日志（对齐 iOS performSearch L1729 / searchStream L2219）。
     _addSearchLog('🔍 开始搜索: $kw');
 
-    final List<SiteConfig> sites = await _resolveSites();
-    if (!mounted) return;
-    _addSearchLog('====== 开始流式搜索: $kw (${sites.length} 源) ======');
-    // 网盘源（group == 'cloud'）走 [CloudSearchUseCases] 独立通道（对齐 iOS
-    // `searchStream` 的网盘通道与 apiSites 分立），不进入逐源 `searchContent`。
-    // 引擎类源（Node / QuickJS·JSC / Python）经 [Semaphore] 有界限流（对齐 iOS
-    // `searchStream` 通道 3/4 的 maxConcurrent=10），避免一次性打满子进程/FFI。
-    final List<Future<void>> tasks = <Future<void>>[];
-    for (final SiteConfig s in sites) {
-      if (s.group == 'cloud') continue;
-      tasks.add(
-        s.resolveEngineType() != null
-            ? _searchSiteThrottled(s, kw)
-            : _searchSite(s, kw),
-      );
+    try {
+      final List<SiteConfig> sites = await _resolveSites();
+      if (!mounted || seq != _searchSeq) return;
+      _addSearchLog('====== 开始流式搜索: $kw (${sites.length} 源) ======');
+      // 网盘源（group == 'cloud'）走 [CloudSearchUseCases] 独立通道（对齐 iOS
+      // `searchStream` 的网盘通道与 apiSites 分立），不进入逐源 `searchContent`。
+      // 引擎类源（Node / QuickJS·JSC / Python）经 [Semaphore] 有界限流（对齐 iOS
+      // `searchStream` 通道 3/4 的 maxConcurrent=10），避免一次性打满子进程/FFI。
+      final List<Future<void>> tasks = <Future<void>>[];
+      for (final SiteConfig s in sites) {
+        if (s.group == 'cloud') continue;
+        tasks.add(
+          s.resolveEngineType() != null
+              ? _searchSiteThrottled(s, kw, seq: seq)
+              : _searchSite(s, kw, seq: seq),
+        );
+      }
+      _collectExtraSources(kw, tasks, seq: seq);
+      await Future.wait(tasks);
+    } catch (e) {
+      // 扇出异常兜底（源清单拉取抛错等）：写回错误态，**绝不让 `_loading` 悬着**。
+      // 旧实现没有 finally，异常逃逸后 `_loading` 永久为 true；搜索中占位只剩
+      // 加载胶囊，观感就是「一直转圈」，比旧版还差。
+      if (!mounted || seq != _searchSeq) return;
+      _addSearchLog('❌ 搜索异常: $e');
+      setState(() => _error = UnknownFailure('$e'));
+    } finally {
+      // 收尾日志（对齐 iOS searchStream L2451 + performSearch L1745-L1747）。
+      // 放 finally：正常结束 / 异常 / 过期提前返回，`_loading` 都必须落地，
+      // 否则「搜索中」占位不会被结果态或空态替换掉。
+      if (mounted && seq == _searchSeq) {
+        _addSearchLog('====== Stream全部完成 ======');
+        _addSearchLog('✅ 搜索结束: 共${_results.length}条/$_distinctSourceCount个源');
+        setState(() => _loading = false);
+      }
     }
-    _collectExtraSources(kw, tasks);
-    await Future.wait(tasks);
-    if (!mounted) return;
-    // 收尾日志（对齐 iOS searchStream L2451 + performSearch L1745-L1747）。
-    _addSearchLog('====== Stream全部完成 ======');
-    _addSearchLog('✅ 搜索结束: 共${_results.length}条/$_distinctSourceCount个源');
-    setState(() => _loading = false);
   }
 
   /// 结果的去重来源数（对齐 iOS `Set(searchResults.compactMap { $0.vodRemarks })`）。
@@ -305,10 +341,16 @@ class _SearchPageState extends State<SearchPage> {
   final Semaphore _spiderSemaphore = Semaphore(10);
 
   /// 引擎类源限流版搜索：先取信号量再走 [_searchSite]（子进程/FFI 有界并发）。
-  Future<void> _searchSiteThrottled(SiteConfig site, String keyword) async {
+  Future<void> _searchSiteThrottled(
+    SiteConfig site,
+    String keyword, {
+    int? seq,
+  }) async {
     await _spiderSemaphore.acquire();
     try {
-      await _searchSite(site, keyword);
+      // seq 必须由发起方传入：排队期间可能已被新搜索顶掉，此处再取 `_searchSeq`
+      // 会拿到新一代序号，导致旧关键词结果被当成新结果并入。
+      await _searchSite(site, keyword, seq: seq);
     } finally {
       _spiderSemaphore.release();
     }
@@ -318,12 +360,18 @@ class _SearchPageState extends State<SearchPage> {
   ///
   /// 结果打上 `engineKey = site.key` 与 `vodRemarks = 源显示名`（网盘源带 `☁️`），
   /// 对齐 iOS `SpiderManager.searchStream`，使结果可按来源分组。
-  Future<void> _searchSite(SiteConfig site, String keyword) async {
+  Future<void> _searchSite(
+    SiteConfig site,
+    String keyword, {
+    int? seq,
+  }) async {
+    final int gen = seq ?? _searchSeq;
     try {
       final Result<SearchContentResult> result =
           await _uc.searchContent(site.key, keyword);
       final List<VodItem> items = result.valueOrNull?.list ?? const <VodItem>[];
-      if (!mounted || items.isEmpty) return;
+      // 过期代（用户已改词/清空/切源重搜）：结果直接丢弃，不写日志、不并入。
+      if (!mounted || items.isEmpty || gen != _searchSeq) return;
       _addSearchLog(_siteLogLine(site, count: items.length));
       final String label = _siteLabel(site);
       setState(() {
@@ -362,7 +410,11 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   /// 附加结果源（S-设2 占源并列 / S-设3 腾讯原生 / Wave D 兜底切片）并入任务表。
-  void _collectExtraSources(String keyword, List<Future<void>> tasks) {
+  void _collectExtraSources(
+    String keyword,
+    List<Future<void>> tasks, {
+    required int seq,
+  }) {
     final ZhanyuanSearchUseCases? zhanyuan = _zhanyuan;
     final TencentVideoNativeSpider? tencent = _tencent;
     final SourceGovernanceUseCases? governance = _governance;
@@ -376,7 +428,7 @@ class _SearchPageState extends State<SearchPage> {
           await cloud.searchCloud(
             keyword,
             onBatch: (List<VodItem> items) {
-              if (!mounted || items.isEmpty) return;
+              if (!mounted || items.isEmpty || seq != _searchSeq) return;
               // 网盘通道日志（对齐 iOS searchStream L2255）。
               _addSearchLog('☁️ 网盘 +${items.length}条');
               setState(() => _mergeResults(items));
@@ -394,7 +446,7 @@ class _SearchPageState extends State<SearchPage> {
             .searchAll(
               keyword,
               onBatch: (List<VodItem> items) {
-                if (!mounted || items.isEmpty) return;
+                if (!mounted || items.isEmpty || seq != _searchSeq) return;
                 setState(() => _mergeResults(items));
               },
             )
@@ -404,7 +456,7 @@ class _SearchPageState extends State<SearchPage> {
     if (tencent != null) {
       tasks.add(
         tencent.search(keyword).then((List<VodItem> items) {
-          if (!mounted || items.isEmpty) return;
+          if (!mounted || items.isEmpty || seq != _searchSeq) return;
           // 腾讯原生结果覆盖 `vodRemarks` 为来源显示名（对齐 iOS `searchStream`
           // 把备注置为源名），使结果可按来源分组而非按分集备注散开。
           final String name =
@@ -432,7 +484,7 @@ class _SearchPageState extends State<SearchPage> {
             .searchFallback(
               keyword,
               onBatch: (List<VodItem> items) {
-                if (!mounted || items.isEmpty) return;
+                if (!mounted || items.isEmpty || seq != _searchSeq) return;
                 setState(() => _mergeResults(items));
                 // 兜底切片源逐源 ✅ 行（对齐 iOS：兜底源并入 API 通道
                 // `✅ name +N条`，L2245-L2247）。
@@ -485,36 +537,88 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   void _backToEmpty() {
+    // 清空输入即放弃本次搜索：自增代际让在飞任务的结果全部失效（否则旧任务
+    // 迟到后仍会 setState 把结果写回），同时收掉加载态。
+    _searchSeq++;
     setState(() {
       _searched = false;
+      _loading = false;
       _results.clear();
       _error = null;
     });
   }
 
+  /// 是否跑在 `flutter_test` 环境（测试框架注入 `FLUTTER_TEST` 环境变量）。
+  ///
+  /// 测试环境禁用「进页自动聚焦」：输入框获得焦点后光标闪烁会持续排帧，
+  /// 让 golden / widget 测试里的 `pumpAndSettle` 无法收敛。
+  bool get _isTestHarness => Platform.environment['FLUTTER_TEST'] != null;
+
+  /// 桌面端判定（Windows / macOS / Linux）。
+  ///
+  /// 只用于「桌面习惯」类增强（键盘快捷键、进页自动聚焦搜索框），不参与布局：
+  /// 移动端保持 iOS 行为（无物理键盘、进页不弹输入法）。
+  bool get _isDesktop =>
+      Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+
+  /// Esc：有输入或停在结果态 → 清空并退回空态；已是空态 → 取消聚焦。
+  void _handleEscape() {
+    if (_controller.text.isEmpty && !_searched) {
+      _focus.unfocus();
+      return;
+    }
+    _controller.clear();
+    _backToEmpty();
+  }
+
+  /// Ctrl/⌘+F：聚焦搜索框（桌面端习惯；iOS 无此概念）。
+  void _focusSearch() => _focus.requestFocus();
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      // 顶栏对齐 iOS `MainViews.swift SearchView`（L1360-L1414）：
-      // 搜索框（放大镜 + 清除）→ 豆瓣排行榜入口（chart.bar.fill）→ 提交（arrow）。
-      appBar: AppBar(
-        titleSpacing: VboxSpacing.md,
-        title: _buildSearchField(),
-        // 对齐 iOS `SearchView`（L1362-L1414）：顶栏恒为「搜索框 + 豆瓣排行榜入口 +
-        // 提交钮」，搜索结果态亦然（iOS 主搜索页无「取消」按钮，退出结果态靠清空输入 /
-        // 返回上页）。
-        actions: <Widget>[
-          _buildRankingButton(),
-          _buildSubmitButton(),
-        ],
-      ),
-      // 搜索调试面板固定在搜索框下方（对齐 iOS L1425-L1480：
-      // `show_search_debug` 开启且日志非空时显示）。
-      body: Column(
-        children: <Widget>[
-          if (_debugEnabled && _debugLogs.isNotEmpty) _buildDebugPanel(),
-          Expanded(child: _searched ? _buildResultState() : _buildEmptyState()),
-        ],
+    // 桌面端补键盘快捷键（iOS 靠左边缘手势 / 系统返回，无对应需求）。
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.escape): _handleEscape,
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+            _focusSearch,
+        const SingleActivator(LogicalKeyboardKey.keyF, meta: true):
+            _focusSearch,
+      },
+      child: Scaffold(
+        // 顶栏对齐 iOS `MainViews.swift SearchView`（L1360-L1414）：
+        // 搜索框（放大镜 + 清除）→ 豆瓣排行榜入口（chart.bar.fill）→ 提交（arrow）。
+        appBar: AppBar(
+          titleSpacing: VboxSpacing.md,
+          title: _buildSearchField(),
+          // 对齐 iOS `SearchView`（L1362-L1414）：顶栏恒为「搜索框 + 排行榜入口 +
+          // 提交钮」，搜索结果态亦然（iOS 主搜索页无「取消」按钮）。
+          actions: <Widget>[
+            _buildRankingButton(),
+            _buildSubmitButton(),
+          ],
+        ),
+        // 搜索调试面板固定在搜索框下方（对齐 iOS L1425-L1480：
+        // `show_search_debug` 开启且日志非空时显示）。
+        body: Column(
+          children: <Widget>[
+            if (_debugEnabled && _debugLogs.isNotEmpty) _buildDebugPanel(),
+            // 对齐 iOS `.animation(.easeInOut(duration: 0.2), value: isSearching)`：
+            // 空态 ↔ 加载态 ↔ 结果态切换不再硬切（旧实现直接换 child）。
+            Expanded(
+              child: AnimatedSwitcher(
+                // 进入「搜索中」这一刻必须**瞬时**切换：若走 200ms 淡出，
+                // 空态里的「全部站点 (N)」会在淡出期间继续挂在屏幕上，
+                // 等于把上一轮修掉的「闪一下全部站点」换成了「淡出 200ms」。
+                // 其余切换（加载 → 结果、结果 → 空态）保留 iOS 的 0.2s 过渡。
+                duration: (_loading && _results.isEmpty)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 200),
+                child: _searched ? _buildResultState() : _buildEmptyState(),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -686,7 +790,10 @@ class _SearchPageState extends State<SearchPage> {
             child: TextField(
               controller: _controller,
               focusNode: _focus,
-              autofocus: false,
+              // 桌面端进页即聚焦（顺手让快捷键有焦点落点）；移动端不聚焦，
+              // 避免一进搜索页就弹输入法（对齐 iOS）；测试环境不聚焦（见
+              // [_isTestHarness]）。
+              autofocus: _isDesktop && !_isTestHarness,
               textInputAction: TextInputAction.search,
               decoration: const InputDecoration(
                 hintText: '搜索影片、剧集',
@@ -694,6 +801,13 @@ class _SearchPageState extends State<SearchPage> {
                 isDense: true,
               ),
               onSubmitted: _submit,
+              // 对齐 iOS `SearchView` L1368-L1375：`onChange` 里判空即
+              // `resetSearchState()`。桌面端「Ctrl+A + Delete」删空输入后必须
+              // 立刻退回空态，否则会停在结果页而输入框是空的。
+              // 注意：`controller.clear()`/`text=` 属程序化赋值，不触发此回调。
+              onChanged: (String value) {
+                if (value.trim().isEmpty && _searched) _backToEmpty();
+              },
             ),
           ),
           ValueListenableBuilder<TextEditingValue>(
@@ -851,9 +965,19 @@ class _SearchPageState extends State<SearchPage> {
   /// 豆瓣栏目数据列表（骨架屏 / 卡片行）。
   Widget _buildDoubanList(List<DoubanSubject> items) {
     if (_doubanLoading) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(horizontal: VboxSpacing.lg, vertical: VboxSpacing.md),
-        child: Center(child: CircularProgressIndicator()),
+      // 对齐 iOS `SearchView`（MainViews.swift L1663-L1672）：加载中铺 6 张
+      // 骨架卡，占位高度与真实卡片一致。旧实现只有一个居中转圈，豆瓣区高度
+      // 塌陷 → 下方「全部站点」整块顶到首屏（「搜索时闪出全部站点」的帮凶）。
+      return Padding(
+        padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
+        child: Column(
+          children: <Widget>[
+            for (int i = 0; i < 6; i++) ...<Widget>[
+              const _DoubanSkeletonRow(),
+              const SizedBox(height: VboxSpacing.sm),
+            ],
+          ],
+        ),
       );
     }
     if (items.isEmpty) return const SizedBox.shrink();
@@ -882,6 +1006,11 @@ class _SearchPageState extends State<SearchPage> {
         for (final SiteConfig s in sites)
           _SourceTile(
             name: s.name.isEmpty ? s.key : s.name,
+            // 对齐 iOS `SiteRow`（MainViews.swift L2566-L2584）：行内展示站点
+            // key 与源类型徽章（旧实现只有名字，「哪些是脚本源」看不出来）。
+            // 网盘源（group == cloud）单独标「云盘」，避免被误标成 API。
+            keyText: s.key,
+            badgeText: s.group == 'cloud' ? '云盘' : (s.type == 3 ? 'JS' : 'API'),
             selected: s.key == _siteKey,
             onTap: () => _onSourceChanged(s.key),
           ),
@@ -921,6 +1050,10 @@ class _SearchPageState extends State<SearchPage> {
               ),
               TextButton(
                 onPressed: _clearHistory,
+                // 对齐 iOS：`清空` 固定品牌红（`Color(hex: "E11D48")`）。
+                style: TextButton.styleFrom(
+                  foregroundColor: VboxColors.brandRed,
+                ),
                 child: const Text('清空'),
               ),
             ],
@@ -939,6 +1072,8 @@ class _SearchPageState extends State<SearchPage> {
               return VboxChip(
                 label: word,
                 dense: true,
+                // 对齐 iOS `SearchHistoryChip`：每颗历史胶囊带 `clock` 图标。
+                icon: Icons.history,
                 onTap: () => _useHistoryWord(word),
               );
             },
@@ -959,20 +1094,15 @@ class _SearchPageState extends State<SearchPage> {
           onRetry: () => _search(_controller.text),
         );
       }
-      // 搜索中尚无结果：保留默认内容 + 顶部「搜索中…」小条
-      // （对齐 iOS `SearchView` L1505-L1522）。
+      // 搜索中尚无结果：只渲染居中加载态。
+      // 对齐 iOS `SearchView`（MainViews.swift L1505-L1522）的「搜索中...」胶囊，
+      // 但**有意不回退渲染 `_buildEmptyState()`**（差异点）：该空态含「全部站点
+      // (N)」长列表。iOS 上豆瓣卡片把该区块压在折叠线以下、且首条 batch 到达快，
+      // 肉眼看不到；Android / 桌面端豆瓣区加载中只有一个转圈，站点列表直接顶在
+      // 首屏，结果到达前会整页闪一次「全部站点」（空态闪现 bug 的直接来源）。
+      // 差异仅限「搜索中」占位形态，结果态 / 空态表现与 iOS 保持一致。
       if (_loading) {
-        return Stack(
-          children: <Widget>[
-            _buildEmptyState(),
-            const Positioned(
-              top: VboxSpacing.sm,
-              left: 0,
-              right: 0,
-              child: Center(child: _SearchingPill()),
-            ),
-          ],
-        );
+        return const Center(child: _SearchingPill());
       }
       // 已结束且无结果：放大镜 + 「未找到结果」（对齐 iOS L1496-L1504）。
       return const _NoResultHint();
@@ -1018,7 +1148,9 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   String _groupLabel(VodItem v) {
-    final String r = v.vodRemarks?.trim() ?? '';
+    // 对齐 iOS `SearchResultsView.grouped`（MainViews.swift L1936-L1938）：
+    // 源名先 trim 再把连续空白折叠成单空格，避免备注带换行/多空格的源被拆成两组。
+    final String r = (v.vodRemarks ?? '').replaceAll(_whitespace, ' ').trim();
     if (r.isNotEmpty) return r;
     final String k = v.engineKey ?? '';
     if (k.isNotEmpty) {
@@ -1073,16 +1205,28 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Widget _buildResultList(List<VodItem> items) {
-    return ListView.builder(
-      padding: const EdgeInsets.all(VboxSpacing.md),
-      itemCount: items.length,
-      itemBuilder: (BuildContext context, int index) {
-        final VodItem vod = items[index];
-        return Padding(
-          padding: const EdgeInsets.only(bottom: VboxSpacing.md),
-          child: _ResultCard(vod: vod, onTap: () => _openDetail(vod)),
-        );
-      },
+    // 桌面端宽窗口适配：内容区限宽居中，避免 1600px 窗口里结果卡横向拉满
+    // （iOS 是窄屏，不存在该问题）。
+    // 只在桌面端生效：大屏 Android 平板（1024~1280）若也被限到 820，会凭空
+    // 多出两侧留白，反而偏离 iOS 的满宽观感。
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: _isDesktop ? _maxResultWidth : double.infinity,
+        ),
+        child: ListView.builder(
+          padding: const EdgeInsets.all(VboxSpacing.md),
+          itemCount: items.length,
+          itemBuilder: (BuildContext context, int index) {
+            final VodItem vod = items[index];
+            return Padding(
+              padding: const EdgeInsets.only(bottom: VboxSpacing.md),
+              child: _ResultCard(vod: vod, onTap: () => _openDetail(vod)),
+            );
+          },
+        ),
+      ),
     );
   }
 
@@ -1104,21 +1248,31 @@ class _SearchPageState extends State<SearchPage> {
   }
 }
 
-/// 源列表项（横屏左栏）。
+/// 源列表项（空态「全部站点」行；多栏结果页的左栏用 [_SourceLabel]）。
 class _SourceTile extends StatelessWidget {
   const _SourceTile({
     required this.name,
     required this.selected,
+    required this.badgeText,
+    this.keyText,
     this.onTap,
   });
 
   final String name;
   final bool selected;
+
+  /// 站点 key（对齐 iOS `SiteRow` 的第二行小字；空则不显示）。
+  final String? keyText;
+
+  /// 类型徽章文案（`API` / `JS` / `云盘`；对齐 iOS `SiteRow` 徽章）。
+  final String badgeText;
+
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final String? key = (keyText ?? '').trim().isEmpty ? null : keyText;
     return ListTile(
       dense: true,
       selected: selected,
@@ -1133,7 +1287,84 @@ class _SourceTile extends StatelessWidget {
           color: selected ? scheme.primary : scheme.onSurface,
         ),
       ),
+      subtitle: key == null
+          ? null
+          : Text(
+              key,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: VboxTypography.s11,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+      // 对齐 iOS `SiteRow`：右侧 `JS` / `API` 徽章（10pt、品牌红底白字）。
+      trailing: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: VboxColors.brandRed,
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Text(
+          badgeText,
+          style: TextStyle(
+            fontSize: VboxTypography.s10,
+            color: scheme.onPrimary,
+          ),
+        ),
+      ),
       onTap: onTap,
+    );
+  }
+}
+
+/// 豆瓣加载骨架卡（对齐 iOS `DoubanSkeletonCardItem`：与真实卡片同高）。
+class _DoubanSkeletonRow extends StatelessWidget {
+  const _DoubanSkeletonRow();
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final Color base = scheme.surfaceContainerHighest;
+    Widget line(double width, double height) => SizedBox(
+          width: width,
+          height: height,
+          child: ShimmerBox(color: base, borderRadius: BorderRadius.circular(4)),
+        );
+    return Container(
+      padding: const EdgeInsets.all(VboxSpacing.sm),
+      decoration: BoxDecoration(
+        color: base.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          SizedBox(
+            width: 70,
+            height: 95,
+            child: ShimmerBox(
+              color: base,
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+          const SizedBox(width: VboxSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                line(double.infinity, 14),
+                const SizedBox(height: 8),
+                line(80, 12),
+                const SizedBox(height: 8),
+                line(double.infinity, 12),
+                const SizedBox(height: 6),
+                line(140, 12),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
