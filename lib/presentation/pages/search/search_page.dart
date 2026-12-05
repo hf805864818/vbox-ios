@@ -1006,6 +1006,11 @@ class _SearchPageState extends State<SearchPage> {
         for (final SiteConfig s in sites)
           _SourceTile(
             name: s.name.isEmpty ? s.key : s.name,
+            // 对齐 iOS `SiteRow`（MainViews.swift L2566-L2584）：行内展示站点
+            // key 与源类型徽章（旧实现只有名字，「哪些是脚本源」看不出来）。
+            // 网盘源（group == cloud）单独标「云盘」，避免被误标成 API。
+            keyText: s.key,
+            badgeText: s.group == 'cloud' ? '云盘' : (s.type == 3 ? 'JS' : 'API'),
             selected: s.key == _siteKey,
             onTap: () => _onSourceChanged(s.key),
           ),
@@ -1045,6 +1050,10 @@ class _SearchPageState extends State<SearchPage> {
               ),
               TextButton(
                 onPressed: _clearHistory,
+                // 对齐 iOS：`清空` 固定品牌红（`Color(hex: "E11D48")`）。
+                style: TextButton.styleFrom(
+                  foregroundColor: VboxColors.brandRed,
+                ),
                 child: const Text('清空'),
               ),
             ],
@@ -1063,6 +1072,8 @@ class _SearchPageState extends State<SearchPage> {
               return VboxChip(
                 label: word,
                 dense: true,
+                // 对齐 iOS `SearchHistoryChip`：每颗历史胶囊带 `clock` 图标。
+                icon: Icons.history,
                 onTap: () => _useHistoryWord(word),
               );
             },
@@ -1237,21 +1248,31 @@ class _SearchPageState extends State<SearchPage> {
   }
 }
 
-/// 源列表项（横屏左栏）。
+/// 源列表项（空态「全部站点」行；多栏结果页的左栏用 [_SourceLabel]）。
 class _SourceTile extends StatelessWidget {
   const _SourceTile({
     required this.name,
     required this.selected,
+    required this.badgeText,
+    this.keyText,
     this.onTap,
   });
 
   final String name;
   final bool selected;
+
+  /// 站点 key（对齐 iOS `SiteRow` 的第二行小字；空则不显示）。
+  final String? keyText;
+
+  /// 类型徽章文案（`API` / `JS` / `云盘`；对齐 iOS `SiteRow` 徽章）。
+  final String badgeText;
+
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final String? key = (keyText ?? '').trim().isEmpty ? null : keyText;
     return ListTile(
       dense: true,
       selected: selected,
@@ -1264,6 +1285,32 @@ class _SourceTile extends StatelessWidget {
           fontSize: VboxTypography.s13,
           fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
           color: selected ? scheme.primary : scheme.onSurface,
+        ),
+      ),
+      subtitle: key == null
+          ? null
+          : Text(
+              key,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: VboxTypography.s11,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+      // 对齐 iOS `SiteRow`：右侧 `JS` / `API` 徽章（10pt、品牌红底白字）。
+      trailing: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: VboxColors.brandRed,
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Text(
+          badgeText,
+          style: TextStyle(
+            fontSize: VboxTypography.s10,
+            color: scheme.onPrimary,
+          ),
         ),
       ),
       onTap: onTap,
