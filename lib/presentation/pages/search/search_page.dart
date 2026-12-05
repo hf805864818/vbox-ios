@@ -102,6 +102,12 @@ class _SearchPageState extends State<SearchPage> {
   bool _searched = false;
   final List<VodItem> _results = <VodItem>[];
 
+  /// 搜索代际（每发起一次新搜索自增）。
+  ///
+  /// 用于丢弃过期任务：连点提交、搜索中清空输入（[_backToEmpty]）、切源重搜都会
+  /// 作废旧一代；旧任务迟到的批次不再并入 `_results`，避免新关键词混进旧结果。
+  int _searchSeq = 0;
+
   /// 结果态左栏当前选中的来源分组（对齐 iOS `SearchResultsView.selectedSource`）。
   String? _selectedSource;
 
@@ -256,6 +262,8 @@ class _SearchPageState extends State<SearchPage> {
     final String kw = keyword.trim();
     if (kw.isEmpty) return;
     if (!mounted) return;
+    // 本次搜索的代际：任务回收、结果并入前都比对，过期即丢弃。
+    final int seq = ++_searchSeq;
     unawaited(_loadDebugFlag());
     setState(() {
       _searched = true;
@@ -268,29 +276,42 @@ class _SearchPageState extends State<SearchPage> {
     // 搜索调试日志（对齐 iOS performSearch L1729 / searchStream L2219）。
     _addSearchLog('🔍 开始搜索: $kw');
 
-    final List<SiteConfig> sites = await _resolveSites();
-    if (!mounted) return;
-    _addSearchLog('====== 开始流式搜索: $kw (${sites.length} 源) ======');
-    // 网盘源（group == 'cloud'）走 [CloudSearchUseCases] 独立通道（对齐 iOS
-    // `searchStream` 的网盘通道与 apiSites 分立），不进入逐源 `searchContent`。
-    // 引擎类源（Node / QuickJS·JSC / Python）经 [Semaphore] 有界限流（对齐 iOS
-    // `searchStream` 通道 3/4 的 maxConcurrent=10），避免一次性打满子进程/FFI。
-    final List<Future<void>> tasks = <Future<void>>[];
-    for (final SiteConfig s in sites) {
-      if (s.group == 'cloud') continue;
-      tasks.add(
-        s.resolveEngineType() != null
-            ? _searchSiteThrottled(s, kw)
-            : _searchSite(s, kw),
-      );
+    try {
+      final List<SiteConfig> sites = await _resolveSites();
+      if (!mounted || seq != _searchSeq) return;
+      _addSearchLog('====== 开始流式搜索: $kw (${sites.length} 源) ======');
+      // 网盘源（group == 'cloud'）走 [CloudSearchUseCases] 独立通道（对齐 iOS
+      // `searchStream` 的网盘通道与 apiSites 分立），不进入逐源 `searchContent`。
+      // 引擎类源（Node / QuickJS·JSC / Python）经 [Semaphore] 有界限流（对齐 iOS
+      // `searchStream` 通道 3/4 的 maxConcurrent=10），避免一次性打满子进程/FFI。
+      final List<Future<void>> tasks = <Future<void>>[];
+      for (final SiteConfig s in sites) {
+        if (s.group == 'cloud') continue;
+        tasks.add(
+          s.resolveEngineType() != null
+              ? _searchSiteThrottled(s, kw, seq: seq)
+              : _searchSite(s, kw, seq: seq),
+        );
+      }
+      _collectExtraSources(kw, tasks, seq: seq);
+      await Future.wait(tasks);
+    } catch (e) {
+      // 扇出异常兜底（源清单拉取抛错等）：写回错误态，**绝不让 `_loading` 悬着**。
+      // 旧实现没有 finally，异常逃逸后 `_loading` 永久为 true；搜索中占位只剩
+      // 加载胶囊，观感就是「一直转圈」，比旧版还差。
+      if (!mounted || seq != _searchSeq) return;
+      _addSearchLog('❌ 搜索异常: $e');
+      setState(() => _error = UnknownFailure('$e'));
+    } finally {
+      // 收尾日志（对齐 iOS searchStream L2451 + performSearch L1745-L1747）。
+      // 放 finally：正常结束 / 异常 / 过期提前返回，`_loading` 都必须落地，
+      // 否则「搜索中」占位不会被结果态或空态替换掉。
+      if (mounted && seq == _searchSeq) {
+        _addSearchLog('====== Stream全部完成 ======');
+        _addSearchLog('✅ 搜索结束: 共${_results.length}条/$_distinctSourceCount个源');
+        setState(() => _loading = false);
+      }
     }
-    _collectExtraSources(kw, tasks);
-    await Future.wait(tasks);
-    if (!mounted) return;
-    // 收尾日志（对齐 iOS searchStream L2451 + performSearch L1745-L1747）。
-    _addSearchLog('====== Stream全部完成 ======');
-    _addSearchLog('✅ 搜索结束: 共${_results.length}条/$_distinctSourceCount个源');
-    setState(() => _loading = false);
   }
 
   /// 结果的去重来源数（对齐 iOS `Set(searchResults.compactMap { $0.vodRemarks })`）。
@@ -305,10 +326,16 @@ class _SearchPageState extends State<SearchPage> {
   final Semaphore _spiderSemaphore = Semaphore(10);
 
   /// 引擎类源限流版搜索：先取信号量再走 [_searchSite]（子进程/FFI 有界并发）。
-  Future<void> _searchSiteThrottled(SiteConfig site, String keyword) async {
+  Future<void> _searchSiteThrottled(
+    SiteConfig site,
+    String keyword, {
+    int? seq,
+  }) async {
     await _spiderSemaphore.acquire();
     try {
-      await _searchSite(site, keyword);
+      // seq 必须由发起方传入：排队期间可能已被新搜索顶掉，此处再取 `_searchSeq`
+      // 会拿到新一代序号，导致旧关键词结果被当成新结果并入。
+      await _searchSite(site, keyword, seq: seq);
     } finally {
       _spiderSemaphore.release();
     }
@@ -318,12 +345,18 @@ class _SearchPageState extends State<SearchPage> {
   ///
   /// 结果打上 `engineKey = site.key` 与 `vodRemarks = 源显示名`（网盘源带 `☁️`），
   /// 对齐 iOS `SpiderManager.searchStream`，使结果可按来源分组。
-  Future<void> _searchSite(SiteConfig site, String keyword) async {
+  Future<void> _searchSite(
+    SiteConfig site,
+    String keyword, {
+    int? seq,
+  }) async {
+    final int gen = seq ?? _searchSeq;
     try {
       final Result<SearchContentResult> result =
           await _uc.searchContent(site.key, keyword);
       final List<VodItem> items = result.valueOrNull?.list ?? const <VodItem>[];
-      if (!mounted || items.isEmpty) return;
+      // 过期代（用户已改词/清空/切源重搜）：结果直接丢弃，不写日志、不并入。
+      if (!mounted || items.isEmpty || gen != _searchSeq) return;
       _addSearchLog(_siteLogLine(site, count: items.length));
       final String label = _siteLabel(site);
       setState(() {
@@ -362,7 +395,11 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   /// 附加结果源（S-设2 占源并列 / S-设3 腾讯原生 / Wave D 兜底切片）并入任务表。
-  void _collectExtraSources(String keyword, List<Future<void>> tasks) {
+  void _collectExtraSources(
+    String keyword,
+    List<Future<void>> tasks, {
+    required int seq,
+  }) {
     final ZhanyuanSearchUseCases? zhanyuan = _zhanyuan;
     final TencentVideoNativeSpider? tencent = _tencent;
     final SourceGovernanceUseCases? governance = _governance;
@@ -376,7 +413,7 @@ class _SearchPageState extends State<SearchPage> {
           await cloud.searchCloud(
             keyword,
             onBatch: (List<VodItem> items) {
-              if (!mounted || items.isEmpty) return;
+              if (!mounted || items.isEmpty || seq != _searchSeq) return;
               // 网盘通道日志（对齐 iOS searchStream L2255）。
               _addSearchLog('☁️ 网盘 +${items.length}条');
               setState(() => _mergeResults(items));
@@ -394,7 +431,7 @@ class _SearchPageState extends State<SearchPage> {
             .searchAll(
               keyword,
               onBatch: (List<VodItem> items) {
-                if (!mounted || items.isEmpty) return;
+                if (!mounted || items.isEmpty || seq != _searchSeq) return;
                 setState(() => _mergeResults(items));
               },
             )
@@ -404,7 +441,7 @@ class _SearchPageState extends State<SearchPage> {
     if (tencent != null) {
       tasks.add(
         tencent.search(keyword).then((List<VodItem> items) {
-          if (!mounted || items.isEmpty) return;
+          if (!mounted || items.isEmpty || seq != _searchSeq) return;
           // 腾讯原生结果覆盖 `vodRemarks` 为来源显示名（对齐 iOS `searchStream`
           // 把备注置为源名），使结果可按来源分组而非按分集备注散开。
           final String name =
@@ -432,7 +469,7 @@ class _SearchPageState extends State<SearchPage> {
             .searchFallback(
               keyword,
               onBatch: (List<VodItem> items) {
-                if (!mounted || items.isEmpty) return;
+                if (!mounted || items.isEmpty || seq != _searchSeq) return;
                 setState(() => _mergeResults(items));
                 // 兜底切片源逐源 ✅ 行（对齐 iOS：兜底源并入 API 通道
                 // `✅ name +N条`，L2245-L2247）。
@@ -485,8 +522,12 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   void _backToEmpty() {
+    // 清空输入即放弃本次搜索：自增代际让在飞任务的结果全部失效（否则旧任务
+    // 迟到后仍会 setState 把结果写回），同时收掉加载态。
+    _searchSeq++;
     setState(() {
       _searched = false;
+      _loading = false;
       _results.clear();
       _error = null;
     });
@@ -959,20 +1000,15 @@ class _SearchPageState extends State<SearchPage> {
           onRetry: () => _search(_controller.text),
         );
       }
-      // 搜索中尚无结果：保留默认内容 + 顶部「搜索中…」小条
-      // （对齐 iOS `SearchView` L1505-L1522）。
+      // 搜索中尚无结果：只渲染居中加载态。
+      // 对齐 iOS `SearchView`（MainViews.swift L1505-L1522）的「搜索中...」胶囊，
+      // 但**有意不回退渲染 `_buildEmptyState()`**（差异点）：该空态含「全部站点
+      // (N)」长列表。iOS 上豆瓣卡片把该区块压在折叠线以下、且首条 batch 到达快，
+      // 肉眼看不到；Android / 桌面端豆瓣区加载中只有一个转圈，站点列表直接顶在
+      // 首屏，结果到达前会整页闪一次「全部站点」（空态闪现 bug 的直接来源）。
+      // 差异仅限「搜索中」占位形态，结果态 / 空态表现与 iOS 保持一致。
       if (_loading) {
-        return Stack(
-          children: <Widget>[
-            _buildEmptyState(),
-            const Positioned(
-              top: VboxSpacing.sm,
-              left: 0,
-              right: 0,
-              child: Center(child: _SearchingPill()),
-            ),
-          ],
-        );
+        return const Center(child: _SearchingPill());
       }
       // 已结束且无结果：放大镜 + 「未找到结果」（对齐 iOS L1496-L1504）。
       return const _NoResultHint();
