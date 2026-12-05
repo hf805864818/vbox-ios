@@ -25,6 +25,7 @@ import '../../../data/datasources/local/prefs_manager.dart';
 import '../../../data/datasources/remote/cloud_drive_credential_validator.dart';
 import '../../../data/datasources/remote/node_credential_sync_service.dart';
 import '../../../domain/entities/cloud/cloud_drive.dart';
+import '../../../domain/entities/cloud/node_credential_sync.dart';
 import '../../../platform/node/node_runtime_manager.dart' as node;
 
 /// 授权中心网盘展示顺序（对齐 iOS `CloudAuthCenterView` 卡片顺序）。
@@ -144,7 +145,7 @@ class CloudDriveAccount {
     return CloudDriveAccount(
       type: type,
       subtitle: authorized
-          ? (credential?.displayName ?? '已授权账号')
+          ? (credential?.displayName ?? '未命名凭据')
           : '未登录',
       authorized: authorized,
       statusText: statusTextFor(credential, at),
@@ -178,6 +179,13 @@ class CloudDriveAccount {
     if (type == CloudDriveType.woniu4k || type == CloudDriveType.bilibili) {
       final String? cookie = credential.cookie;
       return cookie != null && cookie.isNotEmpty;
+    }
+    // Flutter 侧修正（iOS 侧 `isAuthorized` 只看主字段，见差异说明）：
+    // Node 托管盘的密钥多数落在 `extra:<key>`（139 `extra:session`、迅雷 config
+    // 登录态、123/189/光鸭 的 account/token），按 `hasSecret` 判会把**真登录**
+    // 误报成未登录。统一按 provider 规格判定。
+    if (nodeManagedProviders.containsKey(type.id)) {
+      return credentialHasUsableSecret(type, credential);
     }
     return credential.hasSecret;
   }
@@ -272,7 +280,19 @@ class CloudDriveAuthController extends ChangeNotifier {
   List<CloudDriveAccount> get accounts => _accounts;
 
   /// 已保存凭据清单（底部「复制粘贴 Token 兜底」卡片消费）。
-  List<CloudDriveCredential> get savedTokens => _credentials;
+  ///
+  /// 只返回**持有可用账号密钥**的记录：早前 pull 会把设备指纹落库，
+  /// 那些空壳会让列表凭空多出「已授权账号」行（用户可见的假阳性）。
+  List<CloudDriveCredential> get savedTokens => _credentials
+      .where((CloudDriveCredential c) {
+        final CloudDriveType? type = c.type;
+        if (type == null) return false;
+        return credentialHasUsableSecret(type, c);
+      })
+      .toList(growable: false);
+
+  /// 老数据清理是否已做过（每进程一次，避免每次进页面都扫一遍存储）。
+  static bool _prunedLegacyShells = false;
 
   /// Node 常驻系统状态快照。
   NodeRuntimeStatus get nodeStatus => _nodeStatus;
@@ -332,6 +352,18 @@ class CloudDriveAuthController extends ChangeNotifier {
     notifyListeners();
     final node.NodeRuntimeManager? runtime = _nodeRuntime;
     if (runtime != null) _syncNodeStatus(runtime);
+    // 一次性清理历史空壳凭据（设备指纹被当凭据落库的老数据）。
+    if (!_prunedLegacyShells) {
+      _prunedLegacyShells = true;
+      try {
+        final int removed = await _store.pruneWithoutUsableSecret();
+        if (removed > 0) {
+          debugPrint('[CloudDriveAuth] 已清理 $removed 条无密钥空壳凭据');
+        }
+      } catch (e) {
+        debugPrint('[CloudDriveAuth] 空壳凭据清理失败: $e');
+      }
+    }
     final Map<String, CloudDriveCredential> all = await _store.loadAll();
     _credentials = all.values.toList(growable: false);
     _accounts = <CloudDriveAccount>[

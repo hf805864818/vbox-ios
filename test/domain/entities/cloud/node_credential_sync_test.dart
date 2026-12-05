@@ -287,4 +287,91 @@ void main() {
       expect(values.containsKey('baiduNode'), isFalse);
     });
   });
+
+  group('credentialHasUsableSecret（设备指纹 ≠ 账号凭据）', () {
+    test('139：只有 extra:device → false；有 extra:session → true', () {
+      expect(
+        credentialHasUsableSecret(
+          CloudDriveType.pan139,
+          _cred(CloudDriveType.pan139,
+              extra: <String, String>{'device': '{"deviceId":"X"}'}),
+        ),
+        isFalse,
+      );
+      expect(
+        credentialHasUsableSecret(
+          CloudDriveType.pan139,
+          _cred(CloudDriveType.pan139,
+              extra: <String, String>{'session': 's-token'}),
+        ),
+        isTrue,
+      );
+    });
+
+    test('迅雷：config 只含设备段 → false；含登录态键 → true', () {
+      expect(
+        credentialHasUsableSecret(
+          CloudDriveType.xunlei,
+          _cred(CloudDriveType.xunlei, extra: <String, String>{
+            'config': '{"deviceId":"d","deviceSign":"s","peerId":"p"}',
+          }),
+        ),
+        isFalse,
+      );
+      expect(
+        credentialHasUsableSecret(
+          CloudDriveType.xunlei,
+          _cred(CloudDriveType.xunlei, extra: <String, String>{
+            'config': '{"deviceId":"d","cookie":"UID=1"}',
+          }),
+        ),
+        isTrue,
+      );
+    });
+
+    test('夸克 Node：cookie → true；空凭据 → false', () {
+      expect(
+        credentialHasUsableSecret(
+          CloudDriveType.quarkNode,
+          _cred(CloudDriveType.quarkNode, cookie: 'k=v'),
+        ),
+        isTrue,
+      );
+      expect(
+        credentialHasUsableSecret(
+          CloudDriveType.quarkNode,
+          _cred(CloudDriveType.quarkNode),
+        ),
+        isFalse,
+      );
+    });
+
+    test('非 Node 托管盘沿用 hasSecret（阿里 refreshToken / 原生夸克 cookie）', () {
+      expect(
+        credentialHasUsableSecret(
+          CloudDriveType.quark,
+          _cred(CloudDriveType.quark, cookie: 'k=v'),
+        ),
+        isTrue,
+      );
+      expect(
+        credentialHasUsableSecret(CloudDriveType.ali, _cred(CloudDriveType.ali)),
+        isFalse,
+      );
+      expect(
+        credentialHasUsableSecret(CloudDriveType.quark, null),
+        isFalse,
+      );
+    });
+
+    test('nodeConfigPayloadHasLoginState：设备段不命中，会话键命中', () {
+      expect(
+        nodeConfigPayloadHasLoginState(
+            '{"deviceId":"d","authVersion":"v","peerId":"p"}'),
+        isFalse,
+      );
+      expect(nodeConfigPayloadHasLoginState('{"sessionid":"s"}'), isTrue);
+      expect(nodeConfigPayloadHasLoginState('不是 JSON'), isFalse);
+    });
+  });
 }

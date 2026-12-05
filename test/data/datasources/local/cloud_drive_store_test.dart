@@ -161,6 +161,40 @@ void main() {
       expect(await credStore.hasCredentials(CloudDriveType.ali), isFalse);
     });
 
+    test('pruneWithoutUsableSecret：只清无密钥空壳，保留真凭据', () async {
+      // 139 只有设备指纹（早前 pull 落下的脏数据）
+      await credStore.save(CloudDriveCredential(
+        driveType: CloudDriveType.pan139.id,
+        updatedAt: DateTime(2026, 1, 1),
+        extra: <String, String>{'device': '{"deviceId":"X"}'},
+      ));
+      // 迅雷只有设备段 config
+      await credStore.save(CloudDriveCredential(
+        driveType: CloudDriveType.xunlei.id,
+        updatedAt: DateTime(2026, 1, 1),
+        extra: <String, String>{'config': '{"deviceId":"d","deviceSign":"s"}'},
+      ));
+      // 真凭据：原生夸克 cookie + 夸克 Node 的 cookie + 189 账号名
+      await credStore.save(_cred(CloudDriveType.quark, cookie: 'k=v'));
+      await credStore.save(_cred(CloudDriveType.quarkNode, cookie: 'q=v'));
+      await credStore.save(CloudDriveCredential(
+        driveType: CloudDriveType.pan189.id,
+        updatedAt: DateTime(2026, 1, 1),
+        // 189 的账号名存在 extra:account（属于 secret 槽位）
+        extra: <String, String>{'account': 'user@189'},
+      ));
+
+      final int removed = await credStore.pruneWithoutUsableSecret();
+      expect(removed, 2); // 139 device-only + 迅雷 device-only
+      expect(await credStore.credential(CloudDriveType.pan139), isNull);
+      expect(await credStore.credential(CloudDriveType.xunlei), isNull);
+      expect(await credStore.credential(CloudDriveType.quark), isNotNull);
+      expect(await credStore.credential(CloudDriveType.quarkNode), isNotNull);
+      final CloudDriveCredential? p189 =
+          await credStore.credential(CloudDriveType.pan189);
+      expect(p189, isNotNull);
+    });
+
     test('save → credential 往返（含 cookie / 状态 / 用户名）', () async {
       await credStore.save(_cred(
         CloudDriveType.quark,

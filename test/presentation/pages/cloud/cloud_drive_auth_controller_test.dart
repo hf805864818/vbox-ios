@@ -308,7 +308,7 @@ void main() {
       );
       expect(ali.hasCookieRow, isFalse);
       expect(ali.cookieLabel, isNull);
-      expect(ali.detailFallback, '已授权账号');
+      expect(ali.detailFallback, '未命名凭据');
     });
   });
 

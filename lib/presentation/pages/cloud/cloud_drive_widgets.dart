@@ -800,8 +800,12 @@ class _ManualTokenFallbackCardState extends State<ManualTokenFallbackCard> {
                   ),
                 ),
                 const SizedBox(height: 2),
+                // 第二行改为「显示名 · 凭据状态」：早前只显示 `displayName`
+                // （无备注名时兜底成「已授权账号」），把「有记录」误读成「已授权」。
+                // 现在状态取契约枚举中文（正常 / 未检测 / 已过期 / 授权失效 …），
+                // 与主卡片的严格判定口径一致。
                 Text(
-                  token.displayName,
+                  '${token.displayName} · ${token.state.displayText}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
