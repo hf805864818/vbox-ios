@@ -165,7 +165,12 @@ def verify_macho(name, data, require_signed):
             blobs_s, _area = parse_superblob(slice_data)
             arch = {16777228: 'arm64', 16777222: 'arm64e', 12: 'armv7', 16777223: 'x86_64', 7: 'i386'}.get(cputype, str(cputype))
             if not blobs_s:
-                res['problems'].append('slice %s 未签名' % arch)
+                # 裸包（D11：TrollStore 交付、CI 关闭签名）里未签名属于预期，
+                # 只有显式要求 --require-signed 时才当问题；否则记为提示。
+                if require_signed:
+                    res['problems'].append('slice %s 未签名' % arch)
+                else:
+                    res['meta'].setdefault('unsigned_slices', []).append(arch)
                 continue
             if blobs_s.get('__corrupt__'):
                 res['problems'].append('slice %s 签名结构损坏' % arch)
@@ -258,6 +263,12 @@ def verify_ipa(path, require_signed, sample):
                 report['macho_problems'].append(dict(path=n, problems=r['problems']))
             del data
 
+        # 未签名 slice 汇总（裸包提示用）
+        report['unsigned_slices'] = [
+            dict(path=r['path'], slices=r['meta']['unsigned_slices'])
+            for r in macho_results if r['meta'].get('unsigned_slices')
+        ]
+
         # entitlements 里的 application-identifier（取主程序）
         main_bin = root + (info.get('CFBundleExecutable') or '')
         for r in macho_results:
@@ -347,7 +358,8 @@ def main(argv=None):
     failed = bool(rep['macho_problems'] or rep['bundle_problems'])
     if args.json:
         print(json.dumps(rep, ensure_ascii=False, indent=2))
-    elif not args.quiet:
+        return 1 if failed else 0
+    if not args.quiet:
         print('IPA: %s' % rep['ipa'])
         print('bundle id      : %s' % rep['bundle_id'])
         print('描述文件 App ID: %s（设备 %s 台）'
@@ -364,6 +376,10 @@ def main(argv=None):
                   % (rep['sealed']['checked'], rep['sealed']['bad']))
         for note in rep.get('notes', []):
             print('提示           : %s' % note)
+        for item in rep.get('unsigned_slices', []):
+            print('提示           : %s 的 %s slice 未签名（裸包预期；'
+                  '用第三方证书重签前请确认工具会覆盖该 slice）'
+                  % (item['path'], ','.join(item['slices'])))
         for item in rep['macho_problems']:
             print('❌ %s' % item['path'])
             for p in item['problems']:
