@@ -888,6 +888,21 @@ jobs:
           zip -r vbox.ipa Payload/
           echo "IPA: $(ls -lh vbox.ipa)"
 
+      # 出包自检（B）：结构 + 签名完整性 + bundle id/描述文件一致性。
+      # 当前产物按 D11 是裸包（未签名），故不加 --require-signed：本步只拦
+      # 「检出的问题」（Payload 结构损坏 / 资源密封不符 / 内嵌描述文件与包名冲突等）。
+      # 将来若流水线改为自带签名，可打开 --require-signed 作为硬门禁。
+      - name: 🔍 IPA 结构与签名自检
+        run: |
+          set -o pipefail
+          python3 scripts/verify_ipa_signature.py vbox.ipa --sample 200 \
+            > /tmp/ipa-check.log 2>&1 || true
+          cat /tmp/ipa-check.log
+          if grep -q "结论：签名自检未通过" /tmp/ipa-check.log; then
+            echo "::error::IPA 自检未通过（详见上方输出）"
+            exit 1
+          fi
+
       - name: 📝 生成 Release Notes
         id: release_notes
         run: |
