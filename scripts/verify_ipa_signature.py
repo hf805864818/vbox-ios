@@ -287,36 +287,52 @@ def verify_ipa(path, require_signed, sample):
             if require_signed:
                 report['bundle_problems'].append('缺 _CodeSignature/CodeResources')
         else:
-            files = cr.get('files') or {}
+            # files2 才是现代签名的主表（含 SHA-256）；files 是向后兼容的 SHA-1 表。
+            # 只读 files 会漏掉绝大多数真实密封条目。
+            files2 = cr.get('files2') or {}
+            files1 = cr.get('files') or {}
+            table = files2 if files2 else files1
             sealed_ok = sealed_bad = 0
             checked = 0
-            for name, entry in files.items():
-                if checked >= sample:
+            bad_names = []
+            for name, entry in table.items():
+                # sample <= 0 表示全量校验
+                if sample > 0 and checked >= sample:
                     break
                 try:
                     blob = zf.read(root + name)
                 except KeyError:
                     continue
                 checked += 1
-                if isinstance(entry, bytes):
-                    sealed_ok += hashlib.sha1(blob).digest() == entry
-                elif isinstance(entry, dict):
+                good = False
+                if isinstance(entry, dict):
                     h2 = entry.get('hash2')
+                    h1 = entry.get('hash')
                     if h2:
-                        sealed_ok += hashlib.sha256(blob).digest() == h2
-                    else:
-                        h1 = entry.get('hash')
-                        if h1:
-                            sealed_ok += hashlib.sha1(blob).digest() == h1
+                        if isinstance(h2, str):
+                            h2 = bytes.fromhex(h2)
+                        good = hashlib.sha256(blob).digest() == h2
+                    elif h1:
+                        if isinstance(h1, str):
+                            h1 = bytes.fromhex(h1)
+                        good = hashlib.sha1(blob).digest() == h1
+                elif isinstance(entry, bytes):
+                    good = hashlib.sha1(blob).digest() == entry
                 else:
+                    good = True
+                if good:
                     sealed_ok += 1
-            sealed_bad = checked - sealed_ok
-            report['sealed'] = dict(checked=checked, bad=sealed_bad)
+                else:
+                    sealed_bad += 1
+                    bad_names.append(name)
+            report['sealed'] = dict(checked=checked, bad=sealed_bad,
+                                    table='files2' if files2 else 'files')
             if sealed_bad:
                 report['bundle_problems'].append(
-                    'CodeResources 密封不符 %d/%d 个文件' % (sealed_bad, checked))
+                    'CodeResources 密封不符 %d/%d 个文件（前几个: %s）'
+                    % (sealed_bad, checked, bad_names[:5]))
             # Info.plist 必须被密封
-            if 'Info.plist' not in files:
+            if 'Info.plist' not in files2 and 'Info.plist' not in files1:
                 report['bundle_problems'].append('Info.plist 未列入 CodeResources')
 
         # bundle id ↔ profile App ID
@@ -335,6 +351,56 @@ def verify_ipa(path, require_signed, sample):
             report.setdefault('notes', []).append(
                 'CodeDirectory identifier=%s 与 bundle id 不同（仅提示）' % main['identifier'])
 
+        # ---------- 二进制在 CodeResources 中的密封交叉校验 ----------
+        # 场景：框架二进制被第三方工具重签后，外层 CodeResources 未同步，
+        # 结果真机报「无法验证其完整性」，而单看该二进制自己的 CD 却是有效的。
+        cr_tbl = {}
+        try:
+            _cr = plistlib.loads(zf.read(root + '_CodeSignature/CodeResources'))
+            cr_tbl = _cr.get('files2') or _cr.get('files') or {}
+        except KeyError:
+            pass
+
+        seal_bad = []
+        seal_ok_cnt = 0
+        for r in macho_results:
+            rel = r['path'][len(root):]
+            ent = cr_tbl.get(rel)
+            if not isinstance(ent, dict):
+                continue
+            h2 = ent.get('hash2')
+            if not h2:
+                continue
+            if isinstance(h2, str):
+                h2 = bytes.fromhex(h2)
+            try:
+                actual = hashlib.sha256(zf.read(r['path'])).digest()
+            except KeyError:
+                continue
+            if actual != h2:
+                seal_bad.append(rel)
+            else:
+                seal_ok_cnt += 1
+
+        if seal_bad:
+            report['bundle_problems'].append(
+                '二进制被重签但 CodeResources 未同步 %d 个（前几个: %s）'
+                % (len(seal_bad), seal_bad[:5]))
+        report['macho_seal'] = dict(ok=seal_ok_cnt, bad=len(seal_bad))
+
+        # ---------- 图标链路 ----------
+        ic = info.get('CFBundleIcons') or {}
+        ic_ipad = info.get('CFBundleIcons~ipad') or {}
+        p1 = ic.get('CFBundlePrimaryIcon') or {}
+        p2 = ic_ipad.get('CFBundlePrimaryIcon') or {}
+        icon_name = p1.get('CFBundleIconName') or p2.get('CFBundleIconName')
+        has_car = (root + 'Assets.car') in names
+        report['icon'] = dict(assets_car=has_car, icon_name=icon_name)
+        if has_car and not icon_name:
+            report['bundle_problems'].append(
+                '有 Assets.car 但缺 CFBundlePrimaryIcon.CFBundleIconName'
+                '（桌面可能不显示图标）')
+
     return report
 
 
@@ -343,8 +409,8 @@ def main(argv=None):
     ap.add_argument('ipa')
     ap.add_argument('--require-signed', action='store_true',
                     help='要求所有 Mach-O 都必须带签名（裸包会被判失败）')
-    ap.add_argument('--sample', type=int, default=200,
-                    help='CodeResources 资源密封抽样条数（默认 200）')
+    ap.add_argument('--sample', type=int, default=0,
+                    help='CodeResources 资源密封抽样条数（0 = 全量，默认）')
     ap.add_argument('--json', action='store_true', help='输出 JSON')
     ap.add_argument('-q', '--quiet', action='store_true', help='只输出结论')
     args = ap.parse_args(argv)
