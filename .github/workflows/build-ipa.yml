@@ -845,13 +845,16 @@ jobs:
       # 未配置时保持原「巨魔裸包」行为，CI 不会因此失败。
       # ---------------------------------------------------------------
       - name: 🔐 导入签名证书（可选）
-        if: ${{ secrets.SIGN_P12_BASE64 != '' }}
         env:
           P12_BASE64: ${{ secrets.SIGN_P12_BASE64 }}
           P12_PASSWORD: ${{ secrets.SIGN_P12_PASSWORD }}
           PROFILE_BASE64: ${{ secrets.SIGN_PROFILE_BASE64 }}
           KC_PASSWORD: ${{ secrets.SIGN_KEYCHAIN_PASSWORD }}
         run: |
+          if [ -z "${P12_BASE64:-}" ]; then
+            echo "⏭️ 未配置 SIGN_P12_BASE64，跳过证书导入（将以裸包模式构建）"
+            exit 0
+          fi
           set -euo pipefail
           KC="$RUNNER_TEMP/sign.keychain-db"
           security create-keychain -p "$KC_PASSWORD" "$KC"
