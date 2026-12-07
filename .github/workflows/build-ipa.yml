@@ -840,45 +840,6 @@ jobs:
           Python 版本升级时需重新生成。"
           echo "✅ 产物已上传到 Release: ${PYTHON_TAG}"
 
-      # ---------------------------------------------------------------
-      # 可选签名：配置 SIGN_* secrets 后自动启用。
-      # 未配置时保持原「巨魔裸包」行为，CI 不会因此失败。
-      # ---------------------------------------------------------------
-      - name: 🔐 导入签名证书（可选）
-        env:
-          P12_BASE64: ${{ secrets.SIGN_P12_BASE64 }}
-          P12_PASSWORD: ${{ secrets.SIGN_P12_PASSWORD }}
-          PROFILE_BASE64: ${{ secrets.SIGN_PROFILE_BASE64 }}
-          KC_PASSWORD: ${{ secrets.SIGN_KEYCHAIN_PASSWORD }}
-        run: |
-          if [ -z "${P12_BASE64:-}" ]; then
-            echo "⏭️ 未配置 SIGN_P12_BASE64，跳过证书导入（将以裸包模式构建）"
-            exit 0
-          fi
-          set -euo pipefail
-          KC="$RUNNER_TEMP/sign.keychain-db"
-          security create-keychain -p "$KC_PASSWORD" "$KC"
-          security set-keychain-settings -lut 3600 "$KC"
-          security unlock-keychain -p "$KC_PASSWORD" "$KC"
-
-          echo "$P12_BASE64" | base64 -d > "$RUNNER_TEMP/sign.p12"
-          security import "$RUNNER_TEMP/sign.p12" -k "$KC" \
-            -P "$P12_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple:,codesign: \
-            -s -k "$KC_PASSWORD" "$KC" >/dev/null
-
-          P="$RUNNER_TEMP/sign.mobileprovision"
-          echo "$PROFILE_BASE64" | base64 -d > "$P"
-          U=$(/usr/libexec/PlistBuddy -c 'Print UUID' /dev/stdin \
-              <<< "$(security cms -D -i "$P")")
-          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
-          cp "$P" "$HOME/Library/MobileDevice/Provisioning Profiles/$U.mobileprovision"
-          echo "PROFILE_UUID=$U" >> "$GITHUB_ENV"
-
-          security list-keychains -d user -s "$KC" \
-            $(security list-keychains -d user | tr -d '"')
-          echo "✅ 证书与描述文件已导入（UUID=$U）"
-
       - name: 🏗️ Clean
         run: |
           set -o pipefail
@@ -890,96 +851,51 @@ jobs:
             clean 2>&1
 
       - name: 🏗️ Build
-        env:
-          SIGN_IDENTITY: ${{ secrets.SIGN_IDENTITY }}
-          SIGN_TEAM_ID: ${{ secrets.SIGN_TEAM_ID }}
-          SIGN_BUNDLE_ID: ${{ secrets.SIGN_BUNDLE_ID }}
         run: |
           set -o pipefail
           BUILD_CMD="xcodebuild -workspace vbox.xcworkspace -scheme vbox"
-
-          if [ -n "${SIGN_IDENTITY:-}" ]; then
-            echo "🔐 签名模式：$SIGN_IDENTITY"
-            SIGN_ARGS="CODE_SIGN_STYLE=Manual"
-            SIGN_ARGS="$SIGN_ARGS CODE_SIGN_IDENTITY=$SIGN_IDENTITY"
-            SIGN_ARGS="$SIGN_ARGS PROVISIONING_PROFILE_SPECIFIER=$PROFILE_UUID"
-            SIGN_ARGS="$SIGN_ARGS DEVELOPMENT_TEAM=$SIGN_TEAM_ID"
-            SIGN_ARGS="$SIGN_ARGS PRODUCT_BUNDLE_IDENTIFIER=$SIGN_BUNDLE_ID"
-          else
-            echo "📦 裸包模式（TrollStore）"
-            SIGN_ARGS='CODE_SIGN_IDENTITY= CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO CODE_SIGN_STYLE=Manual PRODUCT_BUNDLE_IDENTIFIER=com.vbox.iosplayer'
-          fi
-
-          # shellcheck disable=SC2086
           $BUILD_CMD \
             -sdk iphoneos \
             -configuration Release \
             -arch arm64 \
             -derivedDataPath ./Build \
-            $SIGN_ARGS \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_STYLE=Manual \
+            PRODUCT_BUNDLE_IDENTIFIER=com.vbox.iosplayer \
             MARKETING_VERSION=${{ steps.get_version.outputs.MARKETING_VERSION }} \
             CURRENT_PROJECT_VERSION=${{ steps.get_version.outputs.BUILD_NUM }} \
             build 2>&1
 
       - name: 📦 Package IPA
-        env:
-          SIGN_IDENTITY: ${{ secrets.SIGN_IDENTITY }}
         run: |
           APP=$(find ./Build -name "vbox.app" -type d | head -1)
           [ -z "$APP" ] && echo "No .app!" && exit 1
+          rm -rf "$APP/_CodeSignature" "$APP/archived-expanded-entitlements.xcent" 2>/dev/null
           [ ! -f "$APP/vbox" ] && echo "No vbox!" && exit 1
-
-          if [ -n "${SIGN_IDENTITY:-}" ]; then
-            echo "🔐 签名模式：保留 Xcode 签名，不删 _CodeSignature"
-          else
-            echo "📦 裸包模式：清理构建期签名痕迹"
-            rm -rf "$APP/_CodeSignature" "$APP/archived-expanded-entitlements.xcent" 2>/dev/null
-          fi
-
-          # MPVKit install name 修补。
-          # 注意：cp 会改变 framework 目录内容，签名模式下必须重签该 framework，
-          # 否则外层 CodeResources 密封失效 → 真机报「无法验证其完整性」。
           MPVKIT_FRAMEWORK="$APP/Frameworks/MPVKit.framework"
           if [ -f "$MPVKIT_FRAMEWORK/MPVKit" ] && [ ! -f "$MPVKIT_FRAMEWORK/MPVKitWrapper" ]; then
             echo "修复 MPVKit install name 文件名不一致：复制 MPVKit -> MPVKitWrapper"
             cp "$MPVKIT_FRAMEWORK/MPVKit" "$MPVKIT_FRAMEWORK/MPVKitWrapper"
-            if [ -n "${SIGN_IDENTITY:-}" ]; then
-              echo "签名模式下重签 MPVKit.framework"
-              codesign -f -s "$SIGN_IDENTITY" --timestamp=none \
-                "$MPVKIT_FRAMEWORK/MPVKitWrapper"
-              codesign -f -s "$SIGN_IDENTITY" --timestamp=none \
-                "$MPVKIT_FRAMEWORK"
-            fi
           fi
           if [ -d "$MPVKIT_FRAMEWORK" ]; then
             echo "MPVKit.framework 内容："
             ls -la "$MPVKIT_FRAMEWORK"
           fi
-
-          if [ -n "${SIGN_IDENTITY:-}" ]; then
-            echo "=== codesign 深度校验 ==="
-            codesign --verify --deep --strict --verbose=2 "$APP" || {
-              echo "::error::签名链校验失败"; exit 1; }
-          fi
-
-          rm -rf Payload && mkdir -p Payload
+          mkdir -p Payload
           cp -R "$APP" Payload/
           zip -r vbox.ipa Payload/
           echo "IPA: $(ls -lh vbox.ipa)"
 
       # 出包自检（B）：结构 + 签名完整性 + bundle id/描述文件一致性。
-      # 配置了 SIGN_* secrets 时产物为证书签名包，自动加 --require-signed 作为硬门禁；
-      # 未配置时按 D11 出裸包（TrollStore 用），只拦「检出的问题」。
-      # 全量校验（--sample 0）：本包 1236 条资源密封，抽样会漏掉 framework 二进制，
-      # 而那正是重签后密封不同步的高发位置。
+      # 当前产物按 D11 是裸包（未签名），故不加 --require-signed：本步只拦
+      # 「检出的问题」（Payload 结构损坏 / 资源密封不符 / 内嵌描述文件与包名冲突等）。
+      # 将来若流水线改为自带签名，可打开 --require-signed 作为硬门禁。
       - name: 🔍 IPA 结构与签名自检
-        env:
-          SIGN_IDENTITY: ${{ secrets.SIGN_IDENTITY }}
         run: |
           set -o pipefail
-          REQUIRE=""
-          if [ -n "${SIGN_IDENTITY:-}" ]; then REQUIRE="--require-signed"; fi
-          python3 scripts/verify_ipa_signature.py vbox.ipa --sample 0 $REQUIRE \
+          python3 scripts/verify_ipa_signature.py vbox.ipa --sample 0 \
             > /tmp/ipa-check.log 2>&1 || true
           cat /tmp/ipa-check.log
           if grep -q "结论：签名自检未通过" /tmp/ipa-check.log; then
