@@ -18,8 +18,10 @@ on:
 # 并发控制：同一分支仅保留最新一次 iOS 构建，新推送自动取消仍在跑/排队的旧构建。
 # 避免「一次代码改动带动好几个编译任务」同时占用 macos-15 机时（旧运行被顶替）。
 concurrency:
+  # cancel-in-progress 曾把正在编译的 iOS 任务杀掉（conclusion=cancelled，
+  # 步骤无日志）。macOS 构建动辄 20+ 分钟，宁可排队也不要中途杀。
   group: build-ipa-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: write
