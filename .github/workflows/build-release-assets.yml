@@ -48,8 +48,11 @@ permissions:
 # 按分支串行：同一分支只保留最新一次打包，新触发取消仍在跑的旧构建。
 # 连续推送时旧代码产出的安装包会被顶掉，避免「旧代码编译失败/缺最新内容」仍占机时或误出残包。
 concurrency:
-  group: build-release-assets-${{ github.event.workflow_run.head_branch || github.ref_name }}
-  cancel-in-progress: true
+  # 用 run_id 做 group，避免同一分支的多次触发互相取消。
+  # 原写法用 head_branch 且 cancel-in-progress: true —— macOS job 需 15~40 分钟，
+  # 一旦有新触发就会把它杀掉（表现为 conclusion=cancelled、无任何步骤日志）。
+  group: build-release-assets-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   # ── Android：release APK（arm64 + v7a）+ S.6 自签名 ────────────────
@@ -311,7 +314,9 @@ jobs:
     name: Build macOS DMG (vbox.dmg)
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: macos-15
-    timeout-minutes: 60
+    # 60 分钟不够：macos-15 排队常吃 10~20 分钟，flutter build + 5 个 bundle
+    # 脚本 + 冒烟测试再吃 25~40 分钟。给到 90 分钟。
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -325,6 +330,20 @@ jobs:
       # 派生（与 iOS build-ipa.yml 同口径），使设置页与启动页版本号随仓库变动自适应。
       - name: Sync version from .version
         run: python3 scripts/sync_version.py
+
+      - name: 环境诊断
+        run: |
+          echo "=== 基本信息 ==="
+          uname -a
+          sw_vers
+          echo "ARCH=$(uname -m)"
+          echo "=== 磁盘 ==="
+          df -h / 
+          echo "=== Xcode / Flutter ==="
+          xcodebuild -version || true
+          flutter --version || true
+          echo "=== 内存 ==="
+          sysctl -n hw.memsize || true
 
       - run: flutter pub get
 
@@ -405,6 +424,9 @@ jobs:
   attach-to-release:
     name: Attach assets to Release
     needs: [build-android, build-windows, build-macos]
+    # 任一平台失败也继续：能挂几个算几个，避免 amd/windows 成功而 mac 失败时
+    # 整轮白跑（原行为是 skipped，什么都不上传）。
+    if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
