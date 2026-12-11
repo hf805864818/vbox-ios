@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 启动屏底色：取 Dart 侧 vboxSplashGradient(Brightness.light) 的顶部色
+         rgb(247,247,250)，使「系统启动屏 → 动态启动页」过渡无跳色。
+         改色时须与 lib/presentation/widgets/brand/vbox_splash_view.dart 同步。 -->
+    <color name="splash_background">#F7F7FA</color>
+</resources>
