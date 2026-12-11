@@ -34,11 +34,17 @@ Future<void> showUpdateSheet(BuildContext context, {Updater? updater}) {
 }
 
 /// 缩小后显示右下角悬浮进度气泡（点击恢复弹窗）。
-void showUpdateBubble(BuildContext context, {Updater? updater}) {
+///
+/// [overlay] 必须由调用方在弹窗仍存活时取到（`Overlay.of(context,
+/// rootOverlay: true)`）。不要在这里用 `Overlay.of(overlay.context)` 反查：
+/// `Overlay.of` 是向上找祖先 `Overlay`，而 Overlay 自身的 element 祖先里
+/// 没有 `OverlayState`，会拿到 null 并抛异常 —— 表现为弹窗已关闭、气泡却没
+/// 出现（Android 端点「缩小」只关窗不缩小的根因）。
+void showUpdateBubble(OverlayState overlay, {Updater? updater}) {
   final Updater u = updater ?? Updater.instance;
-  final OverlayState overlay = Overlay.of(context, rootOverlay: true);
   final BuildContext overlayContext = overlay.context;
   _bubbleEntry?.remove();
+  _bubbleEntry = null;
   late final OverlayEntry entry;
   entry = OverlayEntry(
     builder: (_) => FloatingUpdateBubble(
@@ -365,12 +371,15 @@ class UpdateSheet extends StatelessWidget {
   }
 
   /// 缩小为悬浮气泡。
+  ///
+  /// 顺序：先取 root overlay → 插入气泡 → 再关闭弹窗。
+  /// 反查 Overlay（`Overlay.of(rootContext)`）会抛异常；先关窗再插气泡
+  /// 一旦失败就只剩「窗没了、球也没」，下载进度彻底不可见。
   void _minimize(BuildContext context) {
-    final BuildContext rootContext =
-        Overlay.of(context, rootOverlay: true).context;
+    final OverlayState overlay = Overlay.of(context, rootOverlay: true);
     updater.minimize();
+    showUpdateBubble(overlay, updater: updater);
     Navigator.of(context).maybePop();
-    showUpdateBubble(rootContext, updater: updater);
   }
 }
 
@@ -398,12 +407,23 @@ class _TopBar extends StatelessWidget {
       child: Row(
         children: <Widget>[
           if (downloading)
+            // 图标本体 16dp，直接挂在 GestureDetector 上热区过小（安卓触屏
+            // 常点不中）。这里横向扩到 32dp 并显式 opaque，行高保持 24dp
+            // 不改变版式。
             GestureDetector(
+              behavior: HitTestBehavior.opaque,
               onTap: onMinimize,
-              child: Icon(
-                Icons.close_fullscreen,
-                size: VboxTypography.s16,
-                color: scheme.onSurfaceVariant,
+              child: SizedBox(
+                width: VboxSpacing.xxxl,
+                height: VboxSpacing.xxl,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Icon(
+                    Icons.close_fullscreen,
+                    size: VboxTypography.s16,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
               ),
             ),
           const Spacer(),
@@ -467,8 +487,15 @@ class _FloatingUpdateBubbleState extends State<FloatingUpdateBubble> {
     // Positioned 必须为 Stack 直接子级（嵌在 LayoutBuilder 内会破坏 ParentData）。
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        final double w = constraints.maxWidth;
-        final double h = constraints.maxHeight;
+        // Overlay 宿主在某些嵌套 Navigator 下会下发无界约束，
+        // infinite 会让 Positioned 落到屏幕外、气泡不可见。回退到窗口尺寸。
+        final Size screen = MediaQuery.sizeOf(context);
+        final double w = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : screen.width;
+        final double h = constraints.maxHeight.isFinite
+            ? constraints.maxHeight
+            : screen.height;
         final Offset base = Offset(w - _size - _margin, h - _size - _margin);
         final Offset pos = base + _offset;
         return Stack(
