@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+（API 31）系统启动屏的「图标」占位。
+
+     Android 12 起系统会强制画一层启动屏，默认把 android:icon（@mipmap/ic_launcher）
+     居中显示 —— 表现为「先闪一个方块图标，再进动态启动页」。
+     把 windowSplashScreenAnimatedIcon 指向本文件（全透明），即可只保留底色、
+     不显示任何图标，动态启动页照常接管。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@android:color/transparent" />
+    <size
+        android:width="1dp"
+        android:height="1dp" />
+</shape>
