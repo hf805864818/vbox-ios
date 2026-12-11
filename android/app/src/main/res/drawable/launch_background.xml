@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Modify this file to customize your launch splash screen -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@android:color/white" />
+<!-- 启动窗口底色（API < 31 使用；API 31+ 见 values-v31/styles.xml）。
 
-    <!-- You can insert your own image assets here -->
-    <!-- <item>
-        <bitmap
-            android:gravity="center"
-            android:src="@mipmap/launch_image" />
-    </item> -->
+     原为纯白：暗色模式下会先白屏再跳进深色启动页。
+     改为 @color/splash_background（随日夜切换），与动态启动页渐变顶部同色。 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/splash_background" />
+
+    <!-- 如需静态启动图，在此插入 bitmap（当前不加，避免出现第二个启动图标） -->
 </layer-list>
