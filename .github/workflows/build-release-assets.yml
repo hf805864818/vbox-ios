@@ -424,9 +424,6 @@ jobs:
   attach-to-release:
     name: Attach assets to Release
     needs: [build-android, build-windows, build-macos]
-    # 任一平台失败也继续：能挂几个算几个，避免 amd/windows 成功而 mac 失败时
-    # 整轮白跑（原行为是 skipped，什么都不上传）。
-    if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
