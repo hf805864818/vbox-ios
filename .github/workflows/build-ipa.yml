@@ -910,62 +910,29 @@ jobs:
           APP=$(find ./Build -name "vbox.app" -type d | head -1)
           [ -z "$APP" ] && echo "No .app!" && exit 1
 
-          echo "=== 签名前统计无签名的 Mach-O ==="
-          python3 - "$APP" <<'PY'
-import os, struct, sys
-root = sys.argv[1]
-MAG = (b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe',
-       b'\xfe\xed\xfa\xcf', b'\xfe\xed\xfa\xce')
-total = signed = 0
-for dp, _dn, fn in os.walk(root):
-    for n in fn:
-        p = os.path.join(dp, n)
-        try:
-            with open(p, 'rb') as f:
-                head = f.read(4)
-                if head not in MAG:
-                    continue
-                f.seek(0)
-                d = f.read(32)
-                ncmds = struct.unpack('<I', d[16:20])[0]
-                f.seek(32)
-                o, found = 0, False
-                for _ in range(ncmds):
-                    lc = f.read(8)
-                    if len(lc) < 8:
-                        break
-                    c, s = struct.unpack('<II', lc)
-                    if c == 0x1D:
-                        found = True
-                        break
-                    if s < 8:
-                        break
-                    f.seek(o + s)
-                    o += s
-        except Exception:
-            continue
-        total += 1
-        signed += 1 if found else 0
-print('Mach-O 总数 %d，已签名 %d，未签名 %d' % (total, signed, total - signed))
-PY
-
-          echo "=== 逐层 ad-hoc 签名 ==="
-          ICONV_FAIL=0
           # ① 先签所有松散 Mach-O（python-stdlib/*.so、*.dylib）
-          find "$APP" -type f \( -name "*.so" -o -name "*.dylib" \) -print0 \
-            | while IFS= read -r -d '' f; do
-                codesign --force --sign - --timestamp=none "$f" \
-                  || echo "::warning::签名失败 $f"
-              done
+          COUNT=0
+          while IFS= read -r -d '' f; do
+            if codesign --force --sign - --timestamp=none "$f" 2>/dev/null; then
+              COUNT=$((COUNT + 1))
+            else
+              echo "::warning::签名失败 $f"
+            fi
+          done < <(find "$APP" -type f \( -name "*.so" -o -name "*.dylib" \) -print0)
+          echo "松散 Mach-O 已签: $COUNT"
 
-          # ② 再签各 framework（由内向外，--deep 兜底嵌套）
-          find "$APP/Frameworks" -maxdepth 1 -mindepth 1 -type d -print0 \
-            | while IFS= read -r -d '' fw; do
-                codesign --force --sign - --timestamp=none "$fw" \
-                  || echo "::warning::签名失败 $fw"
-              done
+          # ② 再签各 framework
+          FWCOUNT=0
+          while IFS= read -r -d '' fw; do
+            if codesign --force --sign - --timestamp=none "$fw" 2>/dev/null; then
+              FWCOUNT=$((FWCOUNT + 1))
+            else
+              echo "::warning::签名失败 $fw"
+            fi
+          done < <(find "$APP/Frameworks" -maxdepth 1 -mindepth 1 -type d -print0)
+          echo "framework 已签: $FWCOUNT"
 
-          # ③ 最后签主 app（刷新 CodeResources 覆盖全部嵌套内容）
+          # ③ 最后签主 app（刷新 CodeResources，覆盖全部嵌套内容）
           codesign --force --deep --sign - --timestamp=none "$APP"
 
           echo "=== codesign 深度校验 ==="
