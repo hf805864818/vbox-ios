@@ -242,6 +242,61 @@ def ensure_sig_lc(data):
     return bytes(out), cmd_end
 
 
+def linkedit_lc(data):
+    """返回 (lc_offset, fileoff, filesize, vmsize, is64) 或 None。"""
+    ncmds = struct.unpack('<I', data[16:20])[0]
+    o = 32
+    for _ in range(ncmds):
+        if o + 8 > len(data):
+            break
+        c, s = struct.unpack('<II', data[o:o + 8])
+        if c == LC_SEGMENT_64:
+            if data[o + 8:o + 24].split(b'\x00')[0] == b'__LINKEDIT':
+                vs = struct.unpack('<Q', data[o + 32:o + 40])[0]
+                fo = struct.unpack('<Q', data[o + 40:o + 48])[0]
+                fs = struct.unpack('<Q', data[o + 48:o + 56])[0]
+                return o, fo, fs, vs, True
+        elif c == LC_SEGMENT:
+            if data[o + 8:o + 16].split(b'\x00')[0] == b'__LINKEDIT':
+                vs = struct.unpack('<I', data[o + 20:o + 24])[0]
+                fo = struct.unpack('<I', data[o + 32:o + 36])[0]
+                fs = struct.unpack('<I', data[o + 36:o + 40])[0]
+                return o, fo, fs, vs, False
+        if s < 8:
+            break
+        o += s
+    return None
+
+
+def set_linkedit_size(body, final_len):
+    """让 __LINKEDIT.filesize 覆盖包含签名区的整个尾部，并按需抬高 vmsize。
+
+    签名区位于文件末尾且属于 __LINKEDIT。若 filesize 仍为签名前的值，
+    dyld 会按声明长度读段，与实际文件长度不符 → 启动即崩（闪退）。
+    """
+    info = linkedit_lc(body)
+    if info is None:
+        return body
+    off, fileoff, _fs, vmsize, is64 = info
+    new_fs = final_len - fileoff
+    if new_fs < 0:
+        return body
+    # vmsize 必须 >= filesize，且页对齐
+    need_vm = ((new_fs + PAGE - 1) // PAGE) * PAGE
+    new_vm = max(vmsize, need_vm)
+
+    out = bytearray(body)
+    if is64:
+        if new_vm != vmsize:
+            struct.pack_into('<Q', out, off + 32, new_vm)
+        struct.pack_into('<Q', out, off + 48, new_fs)
+    else:
+        if new_vm != vmsize:
+            struct.pack_into('<I', out, off + 20, new_vm)
+        struct.pack_into('<I', out, off + 36, new_fs)
+    return bytes(out)
+
+
 def sign_thin(data, ident, ent_xml, key, cert, wwdr, team_id,
               info_hash, resource_hash, is_main_exec):
     """对单个 thin Mach-O 重建完整签名。
@@ -289,18 +344,22 @@ def sign_thin(data, ident, ent_xml, key, cert, wwdr, team_id,
             aligned.append((t, b + b'\x00' * ((-len(b)) % al)))
         return rebuild_superblob(aligned)
 
-    # 第一遍：占位 LC（dataoff/datasize 仍为 0）
+    # 第一遍：占位 LC（dataoff/datasize 仍为 0），求 SuperBlob 长度
     sb1 = assemble(body)
 
-    # 第二遍：写回真实 offset/size 后重算
-    patched = bytearray(body)
+    # 第二遍：写入真实 offset/size，并把签名区计入 __LINKEDIT.filesize
+    final_len = len(body) + len(sb1)
+    fixed = set_linkedit_size(body, final_len)
+    patched = bytearray(fixed)
     struct.pack_into('<II', patched, lc_off + 8, code_limit, len(sb1))
     body2 = bytes(patched)
     sb2 = assemble(body2)
 
     if len(sb2) != len(sb1):
-        # 极少数情况下长度漂移，再用 sb2 的长度迭代一次
-        patched = bytearray(body)
+        # 长度漂移时再迭代收敛一次
+        final_len = len(body) + len(sb2)
+        fixed = set_linkedit_size(body, final_len)
+        patched = bytearray(fixed)
         struct.pack_into('<II', patched, lc_off + 8, code_limit, len(sb2))
         body2 = bytes(patched)
         sb2 = assemble(body2)
@@ -523,16 +582,18 @@ def main():
     contents[cr_path] = plistlib.dumps(main_cr, fmt=plistlib.FMT_XML)
     print('  密封条目: %d' % len(main_cr['files2']))
 
-    ent_xml = None
-    pent = prof.get('Entitlements') or {}
-    keep = {}
-    for k in ('application-identifier', 'com.apple.developer.team-identifier',
-              'get-task-allow', 'keychain-access-groups',
-              'aps-environment', 'beta-reports-active'):
-        if k in pent:
-            keep[k] = pent[k]
-    if keep:
-        ent_xml = plistlib.dumps(keep)
+    # entitlements：直接采用描述文件的完整授权集。
+    # 先前只保留 6 项的做法会砍掉 application-groups / associated-domains /
+    # keychain 组等 —— App 运行时访问这些容器或能力时缺少授权会直接崩溃
+    # （表现为「能装上、一打开就闪退」）。
+    # 描述文件本身就是授权范围：声明其中已有的项一律合法，不会因「多声明」被拒。
+    ent_full = dict(prof.get('Entitlements') or {})
+    ent_full['application-identifier'] = new_id
+    # 去掉签名时由系统处理的标记位
+    ent_full.pop('com.apple.developer.team-identifier', None)
+    ent_full['com.apple.developer.team-identifier'] = team_id
+    ent_xml = plistlib.dumps(ent_full) if ent_full else None
+    print('  entitlements 条目: %d' % len(ent_full))
 
     print('\n阶段 5：签主程序')
     d = contents[main_path]
