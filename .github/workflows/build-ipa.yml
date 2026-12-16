@@ -855,6 +855,11 @@ jobs:
       - name: 🏗️ Build
         run: |
           set -o pipefail
+          # 注意：不要在 xcodebuild 命令行传 PRODUCT_BUNDLE_IDENTIFIER。
+          # 命令行 build setting 会覆盖 workspace 内所有 target（含 CocoaPods 的
+          # GRDB / Kanna / swift_mdk），让嵌套 framework 全部继承主程序 bundle id，
+          # 造成 CFBundleIdentifier 撞名 → iOS 安装校验拒绝（「无法安装，请稍后再试」）。
+          # 主 target 的 bundle id 已写在 vbox.xcodeproj/project.pbxproj 里。
           BUILD_CMD="xcodebuild -workspace vbox.xcworkspace -scheme vbox"
           $BUILD_CMD \
             -sdk iphoneos \
@@ -865,7 +870,6 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGN_STYLE=Manual \
-            PRODUCT_BUNDLE_IDENTIFIER=com.vbox.iosplayer \
             MARKETING_VERSION=${{ steps.get_version.outputs.MARKETING_VERSION }} \
             CURRENT_PROJECT_VERSION=${{ steps.get_version.outputs.BUILD_NUM }} \
             build 2>&1
@@ -884,6 +888,14 @@ jobs:
             cp "$MPVKIT_FRAMEWORK/MPVKit" "$MPVKIT_FRAMEWORK/MPVKitWrapper"
           fi
           [ -d "$MPVKIT_FRAMEWORK" ] && ls -la "$MPVKIT_FRAMEWORK"
+
+      # 规范化嵌套 bundle id：确保嵌套 bundle 不与主程序同名（撞名会被 iOS 拒装）。
+      - name: 🆔 规范化嵌套 bundle id
+        run: |
+          set -o pipefail
+          APP=$(find ./Build -name "vbox.app" -type d | head -1)
+          [ -z "$APP" ] && echo "No .app!" && exit 1
+          python3 scripts/normalize_bundle_ids.py "$APP"
 
       # ─────────────────────────────────────────────────────────────
       # Ad-hoc 签名（identity = "-"，不需要任何证书 / 描述文件）
