@@ -54,8 +54,15 @@ CSSLOT_REQUIREMENTS = 2
 CSSLOT_ENTITLEMENTS = 5
 CSSLOT_SIGNATURESLOT = 0x10000
 
+# CodeDirectory 特殊槽（Apple 编号，位于 hashOffset - slot*hashSize）：
+#   1=Info.plist  2=Requirements  3=ResourceDir(CodeResources)
+#   4=Application 5=Entitlements  6=DMG  7=DER Entitlements
+# 本文件里 special 字典一律用【Apple 槽号】做键。
+SLOT_INFO_PLIST = 1
+SLOT_REQUIREMENTS = 2
 SLOT_CODERESOURCES = 3
-SLOT_INFO_PLIST = 7
+SLOT_ENTITLEMENTS = 5
+SLOT_DER_ENTITLEMENTS = 7
 
 MACHO_MAGICS = (b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe',
                 b'\xfe\xed\xfa\xcf', b'\xfe\xed\xfa\xce')
@@ -138,8 +145,10 @@ def build_code_directory(code_bytes, code_limit, ident, special,
     special_start = ident_off + len(ident_b) + len(team_b)
     hash_off = special_start + N_SPECIAL * hsz
 
+    # 特殊槽在 CD 中按槽号【从大到小】排列：slot7 在最前，slot1 紧挨 hashOffset。
+    # 即 Apple 槽号 i 的位置 = hashOffset - i*hashSize。
     special_area = b''.join(special.get(i, b'\x00' * hsz)
-                            for i in range(1, N_SPECIAL + 1))
+                            for i in range(N_SPECIAL, 0, -1))
     code_area = b''.join(hashes_list)
     # hash_off 已包含特殊槽区，总长 = hash_off + 代码槽区
     total = hash_off + len(code_area)
