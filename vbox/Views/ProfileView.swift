@@ -171,32 +171,37 @@ struct ProfileView: View {
                 if !newValue { settings.welfareUnlocked = false }
             }
 
-            // 右上角设置入口
-            Button(action: {
-                showSettingsSheet = true
-            }) {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 18))
-                    .foregroundColor(accentColor)
-            }
-            .buttonStyle(.plain)
-            .padding(.trailing, 16)
-            .padding(.top, 8)
-
-            // 左上角退出图标（登录后显示）
-            if isLoggedIn {
+            // 顶部栏：左退出（登录后显示）· 右设置
+            // 注：之前退出按钮用 .frame(maxWidth: .infinity) 撑满整行，其透明
+            // 热区盖在右上角齿轮上（ZStack 后声明者在上层），导致设置按钮时灵
+            // 时不灵。改成 HStack + 固定 44pt 热区，两者互不重叠。
+            HStack(spacing: 0) {
+                if isLoggedIn {
+                    Button(action: {
+                        showLogoutConfirm = true
+                    }) {
+                        Image(systemName: "rectangle.portrait.and.arrow.right")
+                            .font(.system(size: 18, weight: .medium))
+                            .foregroundColor(accentColor)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer(minLength: 0)
                 Button(action: {
-                    showLogoutConfirm = true
+                    showSettingsSheet = true
                 }) {
-                    Image(systemName: "rectangle.portrait.and.arrow.right")
-                        .font(.system(size: 18, weight: .medium))
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 18))
                         .foregroundColor(accentColor)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 16)
-                .padding(.top, 8)
             }
+            .padding(.horizontal, 4)
+            .padding(.top, 0)
 
             if showCloudDriveSort {
                 CloudDriveSortPopup {
