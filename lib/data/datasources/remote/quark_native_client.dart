@@ -681,11 +681,23 @@ class QuarkNativeClient {
     final Map<String, Object?>? data = _asMap(json['data']);
     _lastSaveTaskId = _asString(data?['task_id']);
 
-    // 取 fid 顺序严格对齐 iOS `quarkSaveShare`：显式字段（占位目录 ID 时继续）
-    // → 递归提取 → 按文件名查找 → 全部落空才算转存失败。
+    // 取 fid 顺序：显式字段（占位目录 ID 时继续）→ 递归提取 → 轮询转存任务
+    // （夸克异步转存时保存响应只有 task_id，真实 fid 只在 /task 结果里）→
+    // 按文件名分页查找 → 全部落空才算转存失败。
+    bool usable(List<String> xs) => xs.any(
+        (String id) => id.isNotEmpty && id != '0' && id != folderId);
     List<String> ids = _extractSavedFids(data, folderId: folderId);
     if (ids.isEmpty) {
       ids = _extractSavedFidsRecursively(json, excluding: file.fid);
+    }
+    if (!usable(ids) && (_lastSaveTaskId ?? '').isNotEmpty) {
+      final List<String> polled = await pollTaskForFids(
+        taskId: _lastSaveTaskId!,
+        cookie: cookie,
+        excludingFid: file.fid,
+        folderId: folderId,
+      );
+      if (usable(polled)) ids = polled;
     }
     if (ids.isEmpty) {
       final String? existing = await _findSavedFileIdByFileName(
@@ -701,6 +713,57 @@ class QuarkNativeClient {
     return ids;
   }
 
+  /// 轮询转存任务并在结果中提取已转存 fid。
+  ///
+  /// 夸克 `sharepage/save` 经常只返回 `task_id`（不返回 `save_as_top_fids`），
+  /// 真实 fid 在 `GET /1/clouddrive/task` 的 `data.save_as.save_as_top_fids`
+  /// （或递归字段）里。只轮询不取 fid 会让后续按文件名兜底在任务落盘前就失败。
+  Future<List<String>> pollTaskForFids({
+    required String taskId,
+    required String cookie,
+    required String excludingFid,
+    String folderId = '0',
+    int maxRetries = 15,
+    Duration interval = const Duration(seconds: 1),
+  }) async {
+    for (int i = 0; i < maxRetries; i++) {
+      final Uri url = apiUrl(
+        '/1/clouddrive/task',
+        extra: <(String, String)>[
+          ('__t', '${_nowMs()}'),
+          ('task_id', taskId),
+          ('retry_index', '$i'),
+        ],
+      );
+      final SpiderHttpResult res = await _bridge.request(
+        url.toString(),
+        options: SpiderHttpOptions(headers: _commonHeaders(cookie)),
+      );
+      final Map<String, Object?>? json = _decodeMap(res.content);
+      if (json != null) {
+        final Map<String, Object?>? data = _asMap(json['data']);
+        List<String> ids = _extractSavedFids(data, folderId: folderId)
+            .where((String id) =>
+                id.isNotEmpty && id != '0' && id != folderId)
+            .toList(growable: false);
+        if (ids.isEmpty) {
+          ids = _extractSavedFidsRecursively(json, excluding: excludingFid)
+              .where((String id) =>
+                  id.isNotEmpty && id != '0' && id != folderId)
+              .toList(growable: false);
+        }
+        if (ids.isNotEmpty) return ids;
+        final int status = _asInt(data?['status']) ?? -1;
+        final bool finish = data?['finish'] as bool? ?? false;
+        if (finish || status == 2 || status == 3 || status == -1) {
+          return const <String>[];
+        }
+      }
+      if (i < maxRetries - 1) await Future<void>.delayed(interval);
+    }
+    return const <String>[];
+  }
+
   /// 从转存响应显式字段取 fid（对齐 iOS `quarkSaveShare` 的前四层候选）。
   ///
   /// `save_as_top_fids` / `save_as_select_top_fids` 若全为占位目录 ID（`"0"` /
@@ -710,19 +773,26 @@ class QuarkNativeClient {
     required String folderId,
   }) {
     if (data == null) return const <String>[];
+    // save_as 可能出现在多个层级：转存响应直属 / task_resp.data / data.data；
+    // 轮询 /task 结果时 data.save_as 直属。
     final Map<String, Object?>? taskResp = _asMap(data['task_resp']);
-    final Map<String, Object?>? taskData = _asMap(taskResp?['data']);
-    final Map<String, Object?>? saveAs = _asMap(taskData?['save_as']);
-    for (final String key in <String>[
-      'save_as_top_fids',
-      'save_as_select_top_fids',
+    for (final Map<String, Object?>? saveAs in <Map<String, Object?>?>[
+      _asMap(data['save_as']),
+      _asMap(taskResp?['save_as']),
+      _asMap(_asMap(taskResp?['data'])?['save_as']),
+      _asMap(_asMap(data['data'])?['save_as']),
     ]) {
-      final Object? raw = saveAs?[key];
-      if (raw is List && raw.isNotEmpty) {
-        final List<String> ids =
-            raw.map((Object? e) => '$e').toList(growable: false);
-        if (!ids.every((String id) => id == '0' || id == folderId)) {
-          return ids;
+      for (final String key in <String>[
+        'save_as_top_fids',
+        'save_as_select_top_fids',
+      ]) {
+        final Object? raw = saveAs?[key];
+        if (raw is List && raw.isNotEmpty) {
+          final List<String> ids =
+              raw.map((Object? e) => '$e').toList(growable: false);
+          if (!ids.every((String id) => id == '0' || id == folderId)) {
+            return ids;
+          }
         }
       }
     }
@@ -789,44 +859,62 @@ class QuarkNativeClient {
     return out.where(seen.add).toList(growable: false);
   }
 
-  /// 按文件名在转存目录查找 fid（对齐 iOS `quarkFindSavedFileId`：
-  /// `POST file/sort`，3 次尝试，间隔 800ms）。
+  /// 按文件名在转存目录查找 fid（`POST file/sort`，3 次尝试，间隔 800ms）。
+  ///
+  /// 根目录/目标目录可能超过 100 条（`size=100` 只够第 1 页），必须翻页；
+  /// 夸克遇到同名文件会自动重命名为 `原名 (1)` / `原名(2)`，也按去后缀匹配。
   Future<String?> _findSavedFileIdByFileName({
     required String fileName,
     required String folderId,
     required String cookie,
   }) async {
+    String normalize(String s) => s
+        .trim()
+        .replaceAll(RegExp(r'\s*[\(（]\d+[\)）]\s*$'), '')
+        .trim();
+    final String wanted = fileName.trim();
+    final String wantedNorm = normalize(wanted);
     for (int attempt = 0; attempt < 3; attempt++) {
       if (attempt > 0) {
         await Future<void>.delayed(const Duration(milliseconds: 800));
       }
-      final SpiderHttpResult res = await _bridge.request(
-        apiUrl('/1/clouddrive/file/sort').toString(),
-        options: SpiderHttpOptions(
-          method: 'POST',
-          headers: _commonHeaders(cookie),
-          data: jsonEncode(<String, Object?>{
-            'pdir_fid': folderId,
-            'sort_by': 'file_name',
-            'sort_order': 'asc',
-            'page': 1,
-            'size': 100,
-          }),
-        ),
-      );
-      final Map<String, Object?>? json = _decodeMap(res.content);
-      final Object? list = _asMap(json?['data'])?['list'];
-      if (list is! List) continue;
-      for (final Object? raw in list) {
-        final Map<String, Object?>? item = _asMap(raw);
-        final String name =
-            _asString(item?['file_name']) ?? _asString(item?['name']) ?? '';
-        if (name != fileName) continue;
-        final String? fid = _asString(item?['fid']) ??
-            _asString(item?['file_id']) ??
-            (_asInt(item?['fid']) != null ? '${item?['fid']}' : null);
-        if (fid != null && fid.isNotEmpty) return fid;
+      String? fuzzyHit;
+      for (int page = 1; page <= 5; page++) {
+        final SpiderHttpResult res = await _bridge.request(
+          apiUrl('/1/clouddrive/file/sort').toString(),
+          options: SpiderHttpOptions(
+            method: 'POST',
+            headers: _commonHeaders(cookie),
+            data: jsonEncode(<String, Object?>{
+              'pdir_fid': folderId,
+              'sort_by': 'file_name',
+              'sort_order': 'asc',
+              'page': page,
+              'size': 100,
+            }),
+          ),
+        );
+        final Map<String, Object?>? json = _decodeMap(res.content);
+        final Object? list = _asMap(json?['data'])?['list'];
+        if (list is! List) break;
+        for (final Object? raw in list) {
+          final Map<String, Object?>? item = _asMap(raw);
+          final String name =
+              _asString(item?['file_name']) ?? _asString(item?['name']) ?? '';
+          if (name.isEmpty) continue;
+          final bool exact = name == wanted;
+          final bool same = exact || normalize(name) == wantedNorm;
+          if (!same) continue;
+          final String? fid = _asString(item?['fid']) ??
+              _asString(item?['file_id']) ??
+              (_asInt(item?['fid']) != null ? '${item?['fid']}' : null);
+          if (fid == null || fid.isEmpty) continue;
+          if (exact) return fid;
+          fuzzyHit ??= fid;
+        }
+        if (list.length < 100) break;
       }
+      if (fuzzyHit != null) return fuzzyHit;
     }
     return null;
   }
