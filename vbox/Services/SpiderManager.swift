@@ -3799,71 +3799,20 @@ globalThis.__JS_SPIDER__ = _spider;
             }
             guard let html = String(data: data, encoding: .utf8) else {
                 if let gbkData = try? NSString(data: data, encoding: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue))) as String? {
-                    var result = await parseCloudHTML(html: gbkData, extraPanHosts: extraHosts, extraPanNames: extraNames)
-                    if result == nil {
-                        result = await resolveCloudDownloadPage(html: gbkData, baseURL: url, extraPanHosts: extraHosts, extraPanNames: extraNames)
-                    }
+                    let result = await parseCloudHTML(html: gbkData, extraPanHosts: extraHosts, extraPanNames: extraNames)
                     if let result { cacheCloudPlay(result, for: detailURL) }
                     return result
                 }
                 print("[SpiderManager] ❌ 编码错误")
                 return nil
             }
-            var result = await parseCloudHTML(html: html, extraPanHosts: extraHosts, extraPanNames: extraNames)
-            if result == nil {
-                // 4KTOP 等站点改版后详情页不再直接给网盘直链，链接放在
-                // 「下载」按钮指向的 /voddown/ 页面里，抓下载页再提取一次。
-                result = await resolveCloudDownloadPage(html: html, baseURL: url, extraPanHosts: extraHosts, extraPanNames: extraNames)
-            }
+            let result = await parseCloudHTML(html: html, extraPanHosts: extraHosts, extraPanNames: extraNames)
             if let result { cacheCloudPlay(result, for: detailURL) }
             return result
         } catch {
             print("[SpiderManager] resolveCloudPlay 失败: \(error.localizedDescription)")
             return nil
         }
-    }
-
-    /// 详情页无网盘直链时，抓取页面里「下载」按钮指向的下载页再提取一次。
-    /// 4KTOP 这类 MacCMS 站点改版后详情页只剩 `/voddown/{id}-{page}-{ep}/`
-    /// 链接，真正的 115/夸克分享链接在下载页。最多试 3 个候选，失败/被拦
-    /// （非 200）静默跳过。
-    private func resolveCloudDownloadPage(html: String, baseURL: URL, extraPanHosts: [String]? = nil, extraPanNames: [String: String]? = nil) async -> (links: [(url: String, name: String)], siteName: String)? {
-        guard let regex = try? NSRegularExpression(pattern: #"href\s*=\s*["']([^"']*(?:/voddown/|/down/|voddown)[^"']*)["']"#, options: [.caseInsensitive]) else {
-            return nil
-        }
-        let ns = html as NSString
-        var candidates: [String] = []
-        var seen = Set<String>()
-        for match in regex.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
-            guard match.numberOfRanges > 1 else { continue }
-            let raw = ns.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
-            if raw.isEmpty { continue }
-            guard let resolved = URL(string: raw, relativeTo: baseURL)?.absoluteURL else { continue }
-            let full = resolved.absoluteString
-            if !full.hasPrefix("http://") && !full.hasPrefix("https://") { continue }
-            if seen.contains(full) { continue }
-            seen.insert(full)
-            candidates.append(full)
-            if candidates.count >= 3 { break }
-        }
-        for link in candidates {
-            guard let linkURL = URL(string: link) else { continue }
-            var req = URLRequest(url: linkURL)
-            req.timeoutInterval = 10
-            req.setValue(cloudPcUA, forHTTPHeaderField: "User-Agent")
-            req.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
-            req.setValue("gzip, deflate", forHTTPHeaderField: "Accept-Encoding")
-            req.setValue(baseURL.absoluteString, forHTTPHeaderField: "Referer")
-            guard let (data, response) = try? await URLSession.shared.data(for: req),
-                  let httpResp = response as? HTTPURLResponse, httpResp.statusCode == 200,
-                  let dhtml = String(data: data, encoding: .utf8) else {
-                continue
-            }
-            if let result = await parseCloudHTML(html: dhtml, extraPanHosts: extraPanHosts, extraPanNames: extraPanNames), !result.links.isEmpty {
-                return result
-            }
-        }
-        return nil
     }
 
     /// binhd.com 详情页解析：通过复制链接 API 获取网盘地址
