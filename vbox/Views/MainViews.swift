@@ -97,9 +97,14 @@ struct MainTabView: View {
 
 extension View {
     /// 全局边缘侧滑返回（放宽触发区域和距离）
-    /// 使用 highPriorityGesture 避免与 NavigationView 系统手势同时触发
+    ///
+    /// 必须用 simultaneousGesture：highPriorityGesture 会把整页的拖拽手势
+    /// 从子视图（ScrollView 等）手里抢走，导致详情页/发现页完全无法上下滚动
+    /// （曾于 2026-09-26 附近被改成 highPriorityGesture，页面全部滑不动）。
+    /// 触发条件仍由 onEnded 的 guard 限定为「左侧 55pt 内水平滑」，
+    /// simultaneousGesture 不会阻断内部滚动，也不会与 NavigationView 冲突。
     func edgeSwipeBack(_ action: @escaping () -> Void) -> some View {
-        highPriorityGesture(
+        simultaneousGesture(
             DragGesture(minimumDistance: 12, coordinateSpace: .global)
                 .onEnded { value in
                     let dx = value.translation.width
