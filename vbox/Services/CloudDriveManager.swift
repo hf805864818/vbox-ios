@@ -3615,13 +3615,17 @@ class CloudDriveManager: ObservableObject {
     private var quarkLastSaveTaskId: String?
 
     /// 轮询夸克转存任务状态，等待文件落盘（对齐iBox抓包：GET /1/clouddrive/task）
-    private func quarkPollTask(taskId: String, cookie: String, maxRetries: Int = 10, interval: TimeInterval = 1.0) async throws {
+    ///
+    /// 返回任务结果里的已转存 fid（异步转存时 save 响应只有 task_id，
+    /// `save_as_top_fids` 只在 /task 的 data.save_as 里出现）；无则返回 []。
+    @discardableResult
+    private func quarkPollTask(taskId: String, cookie: String, sourceFid: String = "", folderId: String = "0", maxRetries: Int = 15, interval: TimeInterval = 1.0) async throws -> [String] {
         self.log("[Quark] ⏳ 轮询转存任务状态: \(taskId)")
         for i in 0..<maxRetries {
             let url = quarkAPIURL("/1/clouddrive/task", extra: [
                 URLQueryItem(name: "__t", value: String(Int(Date().timeIntervalSince1970 * 1000))),
                 URLQueryItem(name: "task_id", value: taskId),
-                URLQueryItem(name: "retry_index", value: "0")
+                URLQueryItem(name: "retry_index", value: String(i))
             ])
             var req = URLRequest(url: url)
             req.httpMethod = "GET"
@@ -3631,15 +3635,24 @@ class CloudDriveManager: ObservableObject {
             let (data, _) = try await session.data(for: req)
             if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let d = json["data"] as? [String: Any] {
+                var found: [String] = quarkSavedFidsFromSaveAs(d["save_as"], folderId: folderId)
+                if found.isEmpty {
+                    found = quarkExtractSavedFileIds(from: json, excluding: sourceFid)
+                        .filter { !$0.isEmpty && $0 != "0" && $0 != folderId }
+                }
+                if !found.isEmpty {
+                    self.log("[Quark] ✅ 转存任务返回 fid: \(found)")
+                    return found
+                }
                 let status = d["status"] as? Int ?? -1
                 let finish = d["finish"] as? Bool ?? false
                 if finish || status == 2 {
                     self.log("[Quark] ✅ 转存任务完成: status=\(status), finish=\(finish)")
-                    return
+                    return []
                 }
                 if status == 3 || status == -1 {
                     self.log("[Quark] ⚠️ 转存任务异常: status=\(status)，继续尝试播放")
-                    return
+                    return []
                 }
             }
             if i < maxRetries - 1 {
@@ -3647,6 +3660,18 @@ class CloudDriveManager: ObservableObject {
             }
         }
         self.log("[Quark] ⚠️ 转存任务轮询超时，继续尝试播放")
+        return []
+    }
+
+    /// 从 save_as 对象取已转存 fid（排除占位目录 ID）。
+    private func quarkSavedFidsFromSaveAs(_ saveAs: Any?, folderId: String) -> [String] {
+        guard let saveAs = saveAs as? [String: Any] else { return [] }
+        for key in ["save_as_top_fids", "save_as_select_top_fids"] {
+            if let ids = saveAs[key] as? [String], !ids.isEmpty {
+                if !ids.allSatisfy({ $0 == "0" || $0 == folderId }) { return ids }
+            }
+        }
+        return []
     }
 
     /// 获取夸克会员信息（对齐iBox抓包：GET /1/clouddrive/member）
@@ -3896,21 +3921,11 @@ class CloudDriveManager: ObservableObject {
             }
             let taskResp = d["task_resp"] as? [String: Any]
             let taskData = taskResp?["data"] as? [String: Any]
-            let saveAs = taskData?["save_as"] as? [String: Any]
-            if let ids = saveAs?["save_as_top_fids"] as? [String], !ids.isEmpty {
-                self.log("[Quark] ✅ 转存成功，save_as_top_fids: \(ids)")
-                // save_as_top_fids 可能返回文件夹ID(如"0")而非文件ID
-                if ids.allSatisfy({ $0 == "0" || $0 == folderId }) {
-                    self.log("[Quark] ⚠️ save_as_top_fids 返回的是目录ID，尝试按文件名查找实际fid")
-                } else {
-                    return ids
-                }
-            }
-            if let ids = saveAs?["save_as_select_top_fids"] as? [String], !ids.isEmpty {
-                self.log("[Quark] ✅ 转存成功，save_as_select_top_fids: \(ids)")
-                if ids.allSatisfy({ $0 == "0" || $0 == folderId }) {
-                    self.log("[Quark] ⚠️ save_as_select_top_fids 返回的是目录ID，尝试按文件名查找实际fid")
-                } else {
+            let saveAsCandidates: [Any?] = [d["save_as"], taskResp?["save_as"], taskData?["save_as"]]
+            for saveAs in saveAsCandidates {
+                let ids = quarkSavedFidsFromSaveAs(saveAs, folderId: folderId)
+                if !ids.isEmpty {
+                    self.log("[Quark] ✅ 转存成功，save_as_top_fids: \(ids)")
                     return ids
                 }
             }
@@ -3925,10 +3940,23 @@ class CloudDriveManager: ObservableObject {
             }
         }
 
-        let recursiveIds = quarkExtractSavedFileIds(from: json, excluding: file.fid)
+        var recursiveIds = quarkExtractSavedFileIds(from: json, excluding: file.fid)
+        if recursiveIds.allSatisfy({ $0 == "0" || $0 == folderId }) {
+            recursiveIds = []
+        }
         if !recursiveIds.isEmpty {
             self.log("[Quark] ✅ 转存成功，递归提取 fid: \(recursiveIds)")
             return recursiveIds
+        }
+
+        // 异步转存：保存响应只给 task_id，真实 fid 在 /task 结果里。
+        if let taskId = quarkLastSaveTaskId, !taskId.isEmpty {
+            let taskIds = try await quarkPollTask(taskId: taskId, cookie: cookie, sourceFid: file.fid, folderId: folderId)
+            let usable = taskIds.filter { !$0.isEmpty && $0 != "0" && $0 != folderId }
+            if !usable.isEmpty {
+                self.log("[Quark] ✅ 转存任务返回 fid: \(usable)")
+                return usable
+            }
         }
 
         if let existingId = await quarkFindSavedFileId(fileName: file.fileName, folderId: folderId, cookie: cookie) {
@@ -3975,39 +4003,58 @@ class CloudDriveManager: ObservableObject {
     }
 
     private func quarkFindSavedFileId(fileName: String, folderId: String, cookie: String) async -> String? {
+        let wanted = fileName.trimmingCharacters(in: .whitespacesAndNewlines)
+        func normalized(_ s: String) -> String {
+            return s.trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: #"\s*[\(（]\d+[\)）]\s*$"#, with: "", options: .regularExpression)
+        }
+        let wantedNorm = normalized(wanted)
+        func itemFid(_ item: [String: Any]) -> String? {
+            if let fid = item["fid"] as? String, !fid.isEmpty { return fid }
+            if let fileId = item["file_id"] as? String, !fileId.isEmpty { return fileId }
+            if let fid = item["fid"] as? Int { return String(fid) }
+            if let fileId = item["file_id"] as? Int { return String(fileId) }
+            return nil
+        }
         for attempt in 0..<3 {
             if attempt > 0 {
                 try? await Task.sleep(nanoseconds: 800_000_000)
             }
+            var fuzzyHit: String?
+            // 目标目录可能超过 100 条，分页查找（之前只查第 1 页会漏）。
+            for page in 1...5 {
+                let url = quarkAPIURL("/1/clouddrive/file/sort")
+                var request = URLRequest(url: url)
+                request.httpMethod = "POST"
+                quarkSetCommonHeaders(&request, cookie: cookie)
+                let body: [String: Any] = [
+                    "pdir_fid": folderId,
+                    "sort_by": "file_name",
+                    "sort_order": "asc",
+                    "page": page,
+                    "size": 100
+                ]
+                request.httpBody = try? JSONSerialization.data(withJSONObject: body)
 
-            let url = quarkAPIURL("/1/clouddrive/file/sort")
-            var request = URLRequest(url: url)
-            request.httpMethod = "POST"
-            quarkSetCommonHeaders(&request, cookie: cookie)
-            let body: [String: Any] = [
-                "pdir_fid": folderId,
-                "sort_by": "file_name",
-                "sort_order": "asc",
-                "page": 1,
-                "size": 100
-            ]
-            request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+                guard let (data, _) = try? await session.data(for: request),
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let dataObj = json["data"] as? [String: Any],
+                      let list = dataObj["list"] as? [[String: Any]] else {
+                    break
+                }
 
-            guard let (data, _) = try? await session.data(for: request),
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let dataObj = json["data"] as? [String: Any],
-                  let list = dataObj["list"] as? [[String: Any]] else {
-                continue
+                for item in list {
+                    let name = item["file_name"] as? String ?? item["name"] as? String ?? ""
+                    if name.isEmpty { continue }
+                    if name == wanted {
+                        if let fid = itemFid(item) { return fid }
+                    } else if normalized(name) == wantedNorm {
+                        if fuzzyHit == nil { fuzzyHit = itemFid(item) }
+                    }
+                }
+                if list.count < 100 { break }
             }
-
-            for item in list {
-                let name = item["file_name"] as? String ?? item["name"] as? String ?? ""
-                guard name == fileName else { continue }
-                if let fid = item["fid"] as? String, !fid.isEmpty { return fid }
-                if let fileId = item["file_id"] as? String, !fileId.isEmpty { return fileId }
-                if let fid = item["fid"] as? Int { return String(fid) }
-                if let fileId = item["file_id"] as? Int { return String(fileId) }
-            }
+            if let hit = fuzzyHit { return hit }
         }
         return nil
     }
