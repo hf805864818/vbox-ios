@@ -453,17 +453,7 @@ class DetailPlaybackUseCases {
       return Err<PlaybackDetail>(ParseFailure('详情页内容为空：$url'));
     }
 
-    List<(String, String)> links = _extractCloudLinks(html, cloudSite);
-    if (links.isEmpty) {
-      // 部分站点（4KTOP 等）改版后详情页不再直接给网盘直链，链接放在
-      // 「下载」按钮指向的 /voddown/ 页面里，需要抓一次下载页再提取。
-      links = await _extractCloudLinksFromDownloadPage(
-        html,
-        uri,
-        cloudSite,
-        client,
-      );
-    }
+    final List<(String, String)> links = _extractCloudLinks(html, cloudSite);
     if (links.isEmpty) {
       return Err<PlaybackDetail>(ParseFailure('未在该页面找到网盘链接：$url'));
     }
@@ -798,61 +788,6 @@ class DetailPlaybackUseCases {
       }
     }
     return out;
-  }
-
-  /// 详情页「下载」入口（/voddown/… 等）匹配。
-  static final RegExp _cloudDownloadPageRegex = RegExp(
-    r"""href\s*=\s*["']([^"']*(?:/voddown/|/down/|voddown)[^"']*)["']""",
-    caseSensitive: false,
-  );
-
-  /// 详情页无网盘直链时，抓取页面里「下载」按钮指向的下载页再提取一次。
-  ///
-  /// 4KTOP 这类 MacCMS 站点改版后详情页只剩 `/voddown/{id}-{page}-{ep}/`
-  /// 链接，真正的 115/夸克分享链接在下载页。最多试 3 个候选，失败/被拦
-  /// （非 2xx）静默跳过，最终仍由调用方返回「未找到网盘链接」。
-  Future<List<(String, String)>> _extractCloudLinksFromDownloadPage(
-    String html,
-    Uri base,
-    CloudSiteConfig? site,
-    HttpClient client,
-  ) async {
-    final List<String> candidates = <String>[];
-    final Set<String> seen = <String>{};
-    for (final RegExpMatch m in _cloudDownloadPageRegex.allMatches(html)) {
-      final String? raw = m.group(1);
-      if (raw == null || raw.isEmpty) continue;
-      String full;
-      try {
-        full = base.resolve(raw).toString();
-      } catch (_) {
-        continue;
-      }
-      if (!full.startsWith('http://') && !full.startsWith('https://')) continue;
-      if (!seen.add(full)) continue;
-      candidates.add(full);
-      if (candidates.length >= 3) break;
-    }
-    for (final String link in candidates) {
-      try {
-        final HttpClientResponse res = await client.get(
-          Uri.parse(link),
-          headers: <String, String>{
-            'User-Agent': _cloudPcUserAgent,
-            'Accept':
-                'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-            'Accept-Encoding': 'gzip, deflate',
-            'Referer': base.toString(),
-          },
-        );
-        if (!res.isOk) continue;
-        final List<(String, String)> links = _extractCloudLinks(res.text, site);
-        if (links.isNotEmpty) return links;
-      } catch (_) {
-        continue;
-      }
-    }
-    return const <(String, String)>[];
   }
 
   /// 详情页视频名（优先 `h1.page-title`，其次 `<title>`；对齐 iOS `parseCloudHTML`）。
