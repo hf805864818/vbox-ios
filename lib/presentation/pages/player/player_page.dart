@@ -343,6 +343,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Timer? _hideTimer;
   Timer? _lockHideTimer;
   Timer? _rotateResetTimer;
+  /// 手势提示浮层代际号：作废上一代手势中在途的异步 update（防晚到 setState 重设 HUD）。
+  int _gestureHudSeq = 0;
+  /// 手势提示浮层的兜底自动隐藏定时器（1.5s）。
+  Timer? _gestureHudTimer;
 
   /// 跳转加载层的安全超时（UI-F18；对齐 iOS `seekTimeoutTask` 的 3s 兜底）。
   Timer? _seekLoadingTimer;
@@ -1173,6 +1177,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final bool blocked =
         _controls.hasAnyPanelOpen || _controls.orientationLocked;
     _gestureTranslation = Offset.zero;
+    _gestureHudSeq++; // 新一代手势：作废上一代未返回的异步 update
+    _gestureHudTimer?.cancel();
+    _gestureHudTimer = null;
     _gestures.begin(
       localPosition: localPosition,
       viewport: blocked ? Size.zero : size,
@@ -1183,22 +1190,48 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   /// 手势推进：按模式刷新亮度 / 音量 / 进度预览，并更新提示浮层。
+  ///
+  /// `onPanUpdate` 以 `unawaited` 调用本方法；`_gestures.update` 内部要 await
+  /// 平台通道 setBrightness/setVolume。松手时 `_onGestureEnd` 同步清空
+  /// `_gestureHud`，但在途 update 晚返回会再次 setState 把 HUD 设回（且再无
+  /// onPanEnd 清它）→ 音量/亮度提示一直不消失。用 `_gestureHudSeq` 作废旧代
+  /// update，并用 1.5s 定时器兜底隐藏。
   Future<void> _onGestureUpdate(Offset delta) async {
+    final int seq = _gestureHudSeq;
     _gestureTranslation += delta;
     final GestureAdjustment? adj = await _gestures.update(_gestureTranslation);
-    if (!mounted) return;
+    if (!mounted || seq != _gestureHudSeq) return; // 手势已结束/换代 → 丢弃
     if (adj == null) return;
     // seek 模式：拖动中实时回显进度（对齐 iOS `playerState.currentTime = target`）。
     if (adj.mode == GestureMode.seek) {
       _controls.previewSeek(_gestures.seekTargetMs);
     }
     setState(() => _gestureHud = adj);
+    _gestureHudTimer?.cancel();
+    _gestureHudTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted && _gestureHud != null) {
+        setState(() => _gestureHud = null);
+      }
+    });
   }
 
   /// 手势结束：seek 模式提交跳转；隐藏提示浮层。
   void _onGestureEnd() {
+    _gestureHudSeq++; // 作废在途 update
+    _gestureHudTimer?.cancel();
+    _gestureHudTimer = null;
     final int? seekMs = _gestures.end();
     if (seekMs != null) _controls.onSeek?.call(seekMs);
+    if (mounted && _gestureHud != null) setState(() => _gestureHud = null);
+  }
+
+  /// 手势取消（被系统/其它手势打断）：清状态机 + 清 HUD（原实现只调 cancel，
+  /// HUD 会一直留在屏上）。
+  void _onGestureCancel() {
+    _gestureHudSeq++;
+    _gestureHudTimer?.cancel();
+    _gestureHudTimer = null;
+    _gestures.cancel();
     if (mounted && _gestureHud != null) setState(() => _gestureHud = null);
   }
 
@@ -1889,7 +1922,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     ));
   }
 
-  /// 顶栏旋转按钮：强制切到对侧方向，0.5s 后恢复自由旋转（对齐 iOS 行为）。
+  /// 顶栏旋转按钮：切到对侧方向并**保持**（不再 0.5s 后恢复全方向）。
+  ///
+  /// 原实现 0.5s 后 setPreferredOrientations(DeviceOrientation.values) 恢复全方向；
+  /// Android 上 setRequestedOrientation 会立即按传感器重新计算：手机仍竖握时就立刻
+  /// 转回竖屏，表现为「点旋转马上弹回竖屏」。改为保持目标方向，直到用户再次点击；
+  /// 退出播放页由 _restoreSystemUi() 恢复全方向（DeviceOrientation.values）。
   Future<void> _rotate() async {
     final bool toLandscape = !_landscape;
     _rotateResetTimer?.cancel();
@@ -1899,12 +1937,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             DeviceOrientation.landscapeRight,
           ]
         : const <DeviceOrientation>[DeviceOrientation.portraitUp]);
-    _rotateResetTimer = Timer(const Duration(milliseconds: 500), () {
-      if (mounted) {
-        unawaited(
-            SystemChrome.setPreferredOrientations(DeviceOrientation.values));
-      }
-    });
   }
 
   /// 退出播放页：恢复正常系统 UI + 全方向（fire-and-forget，不阻塞返回）。
@@ -1935,6 +1967,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _hideTimer?.cancel();
     _lockHideTimer?.cancel();
     _rotateResetTimer?.cancel();
+    _gestureHudTimer?.cancel();
     _seekLoadingTimer?.cancel();
     _foregroundRestoreTimer?.cancel();
     _panFallbackTimeout?.cancel();
@@ -2006,7 +2039,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           onPanUpdate: (DragUpdateDetails d) =>
               unawaited(_onGestureUpdate(d.delta)),
           onPanEnd: (DragEndDetails _) => _onGestureEnd(),
-          onPanCancel: _gestures.cancel,
+          onPanCancel: _onGestureCancel,
           child: Stack(
             fit: StackFit.expand,
             children: <Widget>[
