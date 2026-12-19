@@ -84,11 +84,13 @@ class UpdateManager: ObservableObject {
     // MARK: - TrollStore 检测
 
     /// 检测设备是否安装了 TrollStore
+    ///
+    /// 只认 TrollStore 自己的安装 scheme `tsinstall://`：
+    /// `apple-magnifier://` 是系统自带「放大镜」App（com.apple.Magnifier）的 scheme，
+    /// 没有巨魔的设备上 `canOpenURL` 也会返回 true → 曾把 `hasTrollStore` 误判为 true，
+    /// 导致点击更新后走 `apple-magnifier://install?...` 直接拉起放大镜 App。
     func checkTrollStoreAvailability() {
-        // TrollStore 注册的 URL Scheme
-        // tsinstall:// 是 TrollStore 安装 scheme
         let trollStoreSchemes = [
-            "apple-magnifier://",  // TrollStore 2 常用
             "tsinstall://",        // TrollStore 安装 scheme
         ]
 
@@ -446,17 +448,16 @@ class UpdateManager: ObservableObject {
     }
 
     /// 通过 TrollStore 安装 IPA
+    ///
+    /// 只使用 TrollStore 的 `tsinstall://install?url=...`：
+    /// 不再尝试 `apple-magnifier://install?url=...`（系统放大镜 App 的 scheme，
+    /// 无巨魔设备上会真的打开放大镜而不是安装）。
     private func installViaTrollStore(ipaPath: URL) {
-        // TrollStore 支持的安装方式：
-        // 1. tsinstall://url=<编码后的文件URL>
-        // 2. apple-magnifier://install?url=<编码后的文件URL>
         let fileURLString = ipaPath.absoluteString
         let encodedURL = fileURLString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? fileURLString
 
-        // 尝试多种 TrollStore scheme
         let schemes = [
             "tsinstall://install?url=\(encodedURL)",
-            "apple-magnifier://install?url=\(encodedURL)",
         ]
 
         for scheme in schemes {
@@ -467,7 +468,7 @@ class UpdateManager: ObservableObject {
             }
         }
 
-        // 所有 scheme 都失败，降级到分享面板
+        // scheme 不可用，降级到分享面板
         print("[UpdateManager] TrollStore scheme 不可用，降级到分享面板")
         shareIPA(ipaPath: ipaPath)
     }
