@@ -97,7 +97,11 @@ class _VboxLoginSheetState extends State<VboxLoginSheet> {
 
     return Container(
       color: sheetBg,
-      child: SingleChildScrollView(
+      child: Padding(
+        // 通用键盘避让（直接调用本 sheet 的宿主也能不被输入法遮住密码框）；
+        // 已在 showModalBottomSheet builder 处理时此处 bottom=0 无副作用。
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: SingleChildScrollView(
         child: Column(
           children: <Widget>[
             const SizedBox(height: VboxSpacing.md),
@@ -221,6 +225,7 @@ class _VboxLoginSheetState extends State<VboxLoginSheet> {
             const SizedBox(height: VboxSpacing.xl),
           ],
         ),
+      ),
       ),
     );
   }
