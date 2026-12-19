@@ -2110,14 +2110,90 @@ struct SourceNameLabel: View {
     }
 }
 
+/// 搜索资源结果封面：8s 超时，超时/失败/空 URL 一律显示静态默认封面（灰底 + film 图标，不转圈）。
+/// 仅用于搜索资源结果卡片（SearchResultRow / SearchDoubanCardItem）。
+struct SearchCoverImageView: View {
+    let urlString: String?
+
+    @State private var image: UIImage?
+    @State private var failed = false
+
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 8
+        config.timeoutIntervalForResource = 8
+        config.waitsForConnectivity = false
+        return URLSession(configuration: config)
+    }()
+
+    var body: some View {
+        Group {
+            if let image = image {
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            } else {
+                defaultCover
+            }
+        }
+        .onAppear { load() }
+        .onChange(of: urlString) { _ in
+            image = nil
+            failed = false
+            load()
+        }
+    }
+
+    /// 默认封面：纯色底 + 系统 film 图标（无位图资源，不占图片内存）。
+    private var defaultCover: some View {
+        ZStack {
+            Rectangle().fill(Color.gray.opacity(0.15))
+            Image(systemName: "film")
+                .font(.title2)
+                .foregroundColor(.gray)
+        }
+    }
+
+    private func load() {
+        guard !failed, image == nil else { return }
+        guard let raw = urlString?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty,
+              let url = DoubanImageProxyServer.shared.resolvedURL(for: raw) else {
+            failed = true
+            return
+        }
+        let target = url
+        Task {
+            let loaded: UIImage?
+            do {
+                let (data, response) = try await Self.session.data(from: target)
+                if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                    loaded = nil
+                } else {
+                    loaded = UIImage(data: data)
+                }
+            } catch {
+                loaded = nil
+            }
+            await MainActor.run {
+                if let loaded = loaded {
+                    image = loaded
+                } else {
+                    failed = true
+                }
+            }
+        }
+    }
+}
+
 struct SearchResultRow: View {
     let video: VodItem
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
         HStack(spacing: 12) {
-            // 封面图
-            AsyncImage(url: DoubanImageProxyServer.shared.resolvedURL(for: video.vodPic)) { phase in switch phase { case .success(let image): image.resizable().aspectRatio(contentMode: .fill); case .failure(_): ZStack { Rectangle().fill(Color.gray.opacity(0.15)); VStack { Image(systemName: "film").font(.title2).foregroundColor(.gray); Text("加载失败").font(.caption2).foregroundColor(.gray) } }; case .empty: ZStack { Rectangle().fill(Color.gray.opacity(0.1)); ProgressView() }; @unknown default: Rectangle().fill(Color.gray.opacity(0.15)) } }
+            // 封面图：8s 超时 + 静态默认封面兜底（不再转圈）
+            SearchCoverImageView(urlString: video.vodPic)
                 .frame(width: 85, height: 110)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
 
@@ -2192,13 +2268,9 @@ struct SearchDoubanCardItem: View {
     var body: some View {
         Button(action: onSelect) {
             HStack(spacing: 12) {
-                AsyncImage(url: DoubanImageProxyServer.shared.resolvedURL(for: subject.coverImageURL)) { image in
-                    image.resizable().aspectRatio(contentMode: .fill)
-                } placeholder: {
-                    Rectangle().fill(Color.gray.opacity(0.15))
-                }
-                .frame(width: 70, height: 95)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                SearchCoverImageView(urlString: subject.coverImageURL)
+                    .frame(width: 70, height: 95)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text(subject.title)
