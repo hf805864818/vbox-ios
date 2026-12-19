@@ -1407,17 +1407,11 @@ class _DoubanCardRow extends StatelessWidget {
                 child: PlatformAsyncImage(
                   url: subject.coverUrl,
                   fit: BoxFit.cover,
-                  // UI-B3 骨架屏动效：静态占位 → 渐变扫光（保留影片图标，见 golden 像素契约）。
-                  placeholder: ShimmerBox(
-                    color: scheme.surfaceContainerHighest,
-                    child: Center(
-                      child: Icon(
-                        Icons.movie_outlined,
-                        size: VboxTypography.s24,
-                        color: Colors.white.withValues(alpha: 0.40),
-                      ),
-                    ),
-                  ),
+                  timeout: const Duration(seconds: 8),
+                  readTimeout: const Duration(seconds: 8),
+                  placeholder: _SearchCoverFallback(scheme: scheme),
+                  errorBuilder: (BuildContext _, Object __, StackTrace? ___) =>
+                      _SearchCoverFallback(scheme: scheme),
                 ),
               ),
             ),
@@ -1491,6 +1485,27 @@ class _DoubanCardRow extends StatelessWidget {
   }
 }
 
+/// 搜索资源结果封面默认图：纯色底 + 系统 film 图标（纯绘制，无位图资源、不进 imageCache）。
+class _SearchCoverFallback extends StatelessWidget {
+  const _SearchCoverFallback({required this.scheme});
+
+  final ColorScheme scheme;
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: scheme.surfaceContainerHighest,
+      child: Center(
+        child: Icon(
+          Icons.movie_outlined,
+          size: VboxTypography.s24,
+          color: scheme.outline,
+        ),
+      ),
+    );
+  }
+}
+
 /// 结果卡（对齐 iOS `MainViews.swift SearchResultRow` L2108-L2150）：
 /// 封面 85×110、标题 15 semibold、年份/地区素标签、导演/主演 11、底部居中来源标签、右侧播放图标。
 class _ResultCard extends StatelessWidget {
@@ -1528,17 +1543,11 @@ class _ResultCard extends StatelessWidget {
                 child: PlatformAsyncImage(
                   url: vod.vodPic,
                   fit: BoxFit.cover,
-                  // UI-B3 骨架屏动效：静态占位 → 渐变扫光（保留影片图标，见 golden 像素契约）。
-                  placeholder: ShimmerBox(
-                    color: scheme.surfaceContainerHighest,
-                    child: Center(
-                      child: Icon(
-                        Icons.movie_outlined,
-                        size: VboxTypography.s24,
-                        color: Colors.white.withValues(alpha: 0.40),
-                      ),
-                    ),
-                  ),
+                  timeout: const Duration(seconds: 8),
+                  readTimeout: const Duration(seconds: 8),
+                  placeholder: _SearchCoverFallback(scheme: scheme),
+                  errorBuilder: (BuildContext _, Object __, StackTrace? ___) =>
+                      _SearchCoverFallback(scheme: scheme),
                 ),
               ),
             ),
