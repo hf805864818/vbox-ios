@@ -130,33 +130,41 @@ class _HomeShellPageState extends State<HomeShellPage> {
     // 整个 Stack 就会塌缩为 0×0 → 底栏随外壳一起消失。这里把所有子项统一为
     // Positioned，使 Stack 退化为「无非定位子项」分支（取 constraints.biggest），
     // 无论父级给紧约束还是松约束都能铺满，不再依赖上游的约束形态。
-    return Stack(
-      children: <Widget>[
-        Positioned.fill(child: base),
-        const Positioned.fill(
-          child: DownloadCapsuleNotification(),
-        ),
-        // 远程源加载状态胶囊（UI-D1，对齐 iOS ContentView L88-L91 的
-        // `RemoteSourceStatusBar`，位于底栏正上方）。订阅 `RemoteSourceConfigManager
-        // .shared.loadState`，由启动同步 / 手动刷新驱动显隐。
-        const Positioned.fill(
-          child: RemoteSourceStatusBar(),
-        ),
-        Positioned.fill(
-          child: MiniPlayerBar(
-            onExpand: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (BuildContext context) => const MusicPlayerPage(),
+    // 本 Stack 位于 Scaffold（base 内的 AdaptiveScaffold）之外，属于 HomeShellPage 根层：
+    // 浮层里的 Text（远程源状态胶囊 / 下载胶囊 / 迷你播放器）没有 Material 祖先，
+    // 会继承 MaterialApp 兜底文字样式（黄色双下划线 + w900，即「黄线」）。
+    // 透明 Material 只提供主题 DefaultTextStyle / IconTheme，不绘制底色、不裁剪、
+    // 不拦截点击、不参与布局尺寸；子项与顺序保持原样。
+    return Material(
+      type: MaterialType.transparency,
+      child: Stack(
+        children: <Widget>[
+          Positioned.fill(child: base),
+          const Positioned.fill(
+            child: DownloadCapsuleNotification(),
+          ),
+          // 远程源加载状态胶囊（UI-D1，对齐 iOS ContentView L88-L91 的
+          // `RemoteSourceStatusBar`，位于底栏正上方）。订阅 `RemoteSourceConfigManager
+          // .shared.loadState`，由启动同步 / 手动刷新驱动显隐。
+          const Positioned.fill(
+            child: RemoteSourceStatusBar(),
+          ),
+          Positioned.fill(
+            child: MiniPlayerBar(
+              onExpand: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (BuildContext context) => const MusicPlayerPage(),
+                ),
               ),
             ),
           ),
-        ),
-        Positioned.fill(
-          child: FloatingVideoDownloadButton(
-            onTap: () => showDownloadManagementPopup(context),
+          Positioned.fill(
+            child: FloatingVideoDownloadButton(
+              onTap: () => showDownloadManagementPopup(context),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
