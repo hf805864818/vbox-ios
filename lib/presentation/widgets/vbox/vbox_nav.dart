@@ -90,9 +90,13 @@ class VboxBottomNav extends StatelessWidget {
     final VboxTabBarPalette colors =
         palette ?? VboxTabBarPalette.resolve(VboxSkin.light, theme.brightness);
     final double screenWidth = MediaQuery.sizeOf(context).width;
+    // 非全面屏 Android 三键导航 / 手势条底部的系统安全区：底栏原 bottomGap=8
+    // 直接贴在屏幕最底，会被系统导航栏遮住一部分。补 MediaQuery.padding.bottom
+    // （全面屏手势机 ≈0，非全面屏 ≈系统导航栏高），inset=0 时行为与原来一致。
+    final double bottomInset = MediaQuery.paddingOf(context).bottom;
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: bottomGap),
+      padding: EdgeInsets.only(bottom: bottomGap + bottomInset),
       child: Center(
         child: SizedBox(
           width: widthFor(screenWidth, items.length),
