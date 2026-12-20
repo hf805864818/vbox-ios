@@ -41,6 +41,21 @@ class CloudDriveLoginController extends ChangeNotifier {
   /// 允许 2 次自动换码，避免用户反复扫到死码；超过后落失败态引导手动重新生成。
   static const int maxAutoRegen = 2;
 
+  /// 百度原生扫码轮询间隔（对齐 iOS `NativeCloudQRLoginView.pollBaidu` 的
+  /// `Task.sleep(2_000_000_000)` = 2s；原 Flutter 默认 1500ms 过密，百度通道
+  /// 更易返回 errno 3/4 提前判失效）。
+  static const Duration baiduNativePollInterval = Duration(seconds: 2);
+
+  /// 百度原生扫码轮询总时长上限（对齐 iOS `while isPolling && pollCount < 90`
+  /// × 2s = 180s）。
+  static const Duration baiduNativePollTimeout = Duration(seconds: 180);
+
+  /// 是否「百度原生扫码」会话（nativeQr + baidu）。iOS 对百度原生扫码的过期
+  /// 处理是「停轮询 + 提示二维码已过期 + 用户手动重新生成」，不自动换码；
+  /// Node 扫码（NodeScanQRLoginView）才自动换码 2 次。
+  bool get _isBaiduNativeQr =>
+      driveType == CloudDriveType.baidu && mode == CloudDriveLoginMode.nativeQr;
+
   /// 目标网盘。
   final CloudDriveType driveType;
 
@@ -190,7 +205,9 @@ class CloudDriveLoginController extends ChangeNotifier {
     final int gen = _pollCtx.generation;
     _pollCtx.inFlight = true;
     try {
-      if (DateTime.now().difference(_pollCtx.startedAt) >= pollTimeout) {
+      final Duration timeout =
+          _isBaiduNativeQr ? baiduNativePollTimeout : pollTimeout;
+      if (DateTime.now().difference(_pollCtx.startedAt) >= timeout) {
         _stopWithStatus('轮询超时', '二维码已过期，请重新生成');
         return;
       }
@@ -393,7 +410,10 @@ class CloudDriveLoginController extends ChangeNotifier {
     _pollTimer?.cancel();
     _pollCtx.startedAt = DateTime.now();
     _pollCtx.consecutiveFailures = 0;
-    _pollTimer = Timer.periodic(pollInterval, (_) => pollOnce());
+    // 百度原生扫码：2s/次（对齐 iOS pollBaidu），其余路径沿用 pollInterval。
+    final Duration interval =
+        _isBaiduNativeQr ? baiduNativePollInterval : pollInterval;
+    _pollTimer = Timer.periodic(interval, (_) => pollOnce());
   }
 
   void _stopPolling() {
@@ -408,6 +428,17 @@ class CloudDriveLoginController extends ChangeNotifier {
   /// 避免用户反复扫到死码（曾出现「前两次扫码都提示任务不存在，第三次才成功」）。
   void _handleTerminal(String msg) {
     _stopPolling();
+    // 百度原生扫码：对齐 iOS `pollBaidu` 的 `.expired` 分支 —— 停轮询、显示
+    // 「二维码已过期」、清掉旧码，由用户点「重新生成」，不再自动换码（iOS 的
+    // 自动换码 maxAutoRegen=2 只属于 Node 扫码 NodeScanQRLoginView）。
+    if (_isBaiduNativeQr) {
+      _qrDataUrl = null;
+      _error = msg;
+      _phase = CloudDriveLoginPhase.failed;
+      _message = '二维码已过期';
+      _safeNotify();
+      return;
+    }
     _pollCtx.autoRegenCount += 1;
     if (_pollCtx.autoRegenCount > maxAutoRegen) {
       _error = '$msg（已自动刷新多次仍无效，请手动重新生成）';
