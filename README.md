@@ -3,8 +3,7 @@
 iOS 端：基于 Myapp3.1 (TVBox 架构) 开发 iOS 版本（`vbox/`，Swift / SwiftUI）。
 Flutter 端：Android / Android TV / Windows / macOS 四端重构（`lib/`）。
 
-> 本仓库为**唯一开发仓库**（iOS + Flutter 四端）。
-> 2026-11-04 由 `q2787244398/vboxapp` 迁回本仓库，决策编号 **D17**（原 D14 指向已作废）。
+> 本仓库为**唯一开发仓库**（iOS + Flutter 四端）
 > 规划与进度见 [`docs/VBOX_PLAN_v6.51.md`](docs/VBOX_PLAN_v6.51.md)；
 > 迁移决策与回滚方式见 [`docs/合并决策_D17_单一仓库迁回vbox-ios.md`](docs/合并决策_D17_单一仓库迁回vbox-ios.md)。
 
