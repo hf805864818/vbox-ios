@@ -20,6 +20,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/logger.dart';
@@ -633,8 +634,64 @@ class _SettingsPageState extends State<SettingsPage> {
           icon: Icons.system_update,
           onTap: _checkUpdate,
         ),
+        // Telegram 频道入口（醒目：紫色 Telegram 图标 + 「加入频道」胶囊徽章）。
+        // 点击优先拉起 Telegram App（tg://resolve?domain=Aivbox），未安装则走浏览器 https://t.me/Aivbox。
+        VboxSettingsRow(
+          title: 'Telegram 频道',
+          subtitle: '官方频道 · 获取最新版本与更新通知',
+          icon: Icons.telegram,
+          iconColor: VboxColors.tgChannelPurple,
+          trailing: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: VboxSpacing.sm + 2,
+              vertical: VboxSpacing.xs,
+            ),
+            decoration: BoxDecoration(
+              color: VboxColors.tgChannelPurple,
+              borderRadius: BorderRadius.circular(VboxRadii.capsule),
+            ),
+            child: Text(
+              '加入频道',
+              style: TextStyle(
+                fontSize: VboxTypography.s11,
+                fontWeight: FontWeight.w600,
+                color: Colors.white,
+              ),
+            ),
+          ),
+          onTap: _openTelegramChannel,
+        ),
       ],
     );
+  }
+
+  /// Telegram 官方频道地址（README 顶部与设置页共用同一频道）。
+  static const String _telegramChannelUrl = 'https://t.me/Aivbox';
+  static const String _telegramChannelAppUrl = 'tg://resolve?domain=Aivbox';
+
+  /// 打开 Telegram 频道：已安装 Telegram → 直接拉起 App；未安装 → 浏览器打开网页。
+  Future<void> _openTelegramChannel() async {
+    final Uri appUri = Uri.parse(_telegramChannelAppUrl);
+    final Uri webUri = Uri.parse(_telegramChannelUrl);
+    try {
+      if (await canLaunchUrl(appUri)) {
+        if (await launchUrl(appUri, mode: LaunchMode.externalApplication)) {
+          return;
+        }
+      }
+    } catch (_) {
+      // 忽略：继续走浏览器兜底。
+    }
+    try {
+      if (await launchUrl(webUri, mode: LaunchMode.externalApplication)) {
+        return;
+      }
+    } catch (_) {
+      // 忽略：下方统一提示。
+    }
+    if (mounted) {
+      VboxToast.show(context, '无法打开链接，请手动访问 $_telegramChannelUrl');
+    }
   }
 
   /// 检查更新（K-更1 真实链路）：拉取版本清单 → 有新版本弹更新弹窗，
