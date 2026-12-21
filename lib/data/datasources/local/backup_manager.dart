@@ -272,12 +272,12 @@ class BackupManager {
   }) async {
     final List<int> plainBytes = utf8.encode(plaintextJson);
 
-    // 无口令 → 未加密模式
+    // 无口令 → 未加密模式（payload 直接用 JSON 字符串，与 iOS 端一致）
     if (password == null || password.isEmpty) {
       return BackupEnvelope(
         meta: meta,
         encrypted: false,
-        payload: base64.encode(plainBytes),
+        payload: plaintextJson,
       );
     }
 
@@ -313,9 +313,16 @@ class BackupManager {
       throw SchemaTooNewException(envelope.schemaVersion);
     }
 
-    // 未加密模式
+    // 未加密模式：兼容 iOS 的 JSON 字符串和旧版 base64 两种格式
     if (!envelope.encrypted) {
-      return utf8.decode(base64.decode(envelope.payload));
+      // 先尝试直接当 JSON 解析（iOS 导出 / 新版 Flutter 导出）
+      try {
+        jsonDecode(envelope.payload);
+        return envelope.payload;
+      } catch (_) {
+        // 否则按 base64 解码（旧版 .vboxbak 格式，向后兼容）
+        return utf8.decode(base64.decode(envelope.payload));
+      }
     }
 
     if (password == null || password.isEmpty) {
