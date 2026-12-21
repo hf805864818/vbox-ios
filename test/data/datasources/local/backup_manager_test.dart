@@ -79,7 +79,7 @@ void main() {
       expect(env.encrypted, isFalse);
       expect(env.cipher, isNull);
       expect(env.salt, isNull);
-      expect(env.payload, base64.encode(utf8.encode(plain)));
+      expect(env.payload, plain);  // 未加密 payload 直接用原始 JSON 字符串（与 iOS 端一致）
       expect(await mgr.decrypt(envelope: env), plain);
     });
 
