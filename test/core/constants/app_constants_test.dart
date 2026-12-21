@@ -25,7 +25,7 @@ void main() {
       expect(DbConstants.fileName, 'vbox.sqlite3');
       expect(DbConstants.currentVersion, 4);
       expect(DbConstants.backupFilePrefix, 'vbox_backup_');
-      expect(DbConstants.backupFileExtension, '.vboxbak');
+      expect(DbConstants.backupFileExtension, '.json');  // 与 iOS 端统一，跨平台兼容
     });
   });
 
