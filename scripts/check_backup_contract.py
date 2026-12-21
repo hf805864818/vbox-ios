@@ -184,13 +184,13 @@ def check_b4(errors: int) -> int:
         print("  ❌ Payload 未按 Base64(UTF-8 JSON) 编解码（契约 §5.1）")
         errors += 1
 
-    # 6h. 备份扩展名 `.vboxbak`（契约 §11 建议值）
+    # 6h. 备份扩展名 `.json`（契约 §11 建议值，与 iOS 端统一）
     m = re.search(r"backupFileExtension = '([^']+)'", APP_CONSTANTS.read_text())
     ext = m.group(1) if m else None
-    if ext == ".vboxbak" and ".vboxbak" in doc_:
-        print("  ✅ 备份扩展名 .vboxbak 与契约 §11 建议值一致")
+    if ext == ".json" and ".json" in doc_:
+        print("  ✅ 备份扩展名 .json 与契约 §11 建议值一致（跨平台兼容）")
     else:
-        print(f"  ❌ 备份扩展名 {ext!r} ≠ 契约 §11 建议值 .vboxbak")
+        print(f"  ❌ 备份扩展名 {ext!r} ≠ 契约 §11 建议值 .json")
         errors += 1
 
     # 6i. 远程源采集 / 还原（A2 步骤 6）：allSources 非空路径 + spiderJS 采集路径
