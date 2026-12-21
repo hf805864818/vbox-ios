@@ -161,7 +161,7 @@ class _BackupPageState extends State<BackupPage> {
   static Future<String?> _defaultPickBackupFile() async {
     final FilePickerResult? result = await FilePicker.platform.pickFiles(
       type: Platform.isIOS ? FileType.any : FileType.custom,
-      allowedExtensions: Platform.isIOS ? null : const <String>['vboxbak'],
+      allowedExtensions: Platform.isIOS ? null : const <String>['json', 'vboxbak'],
     );
     return result?.files.single.path;
   }
@@ -302,7 +302,7 @@ class _BackupPageState extends State<BackupPage> {
             const Padding(
               padding: EdgeInsets.all(32),
               child: Text(
-                '暂无备份文件\n先在「导出备份」生成 .vboxbak 文件',
+                '暂无备份文件\n先在「导出备份」生成 .json 备份文件',
                 textAlign: TextAlign.center,
               ),
             ),
