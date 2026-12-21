@@ -650,7 +650,7 @@ class _SettingsPageState extends State<SettingsPage> {
               color: VboxColors.tgChannelPurple,
               borderRadius: BorderRadius.circular(VboxRadii.capsule),
             ),
-            child: Text(
+            child: const Text(
               '加入频道',
               style: TextStyle(
                 fontSize: VboxTypography.s11,
