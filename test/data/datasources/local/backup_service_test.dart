@@ -339,19 +339,19 @@ void main() {
     });
   });
 
-  group('.vboxbak 文件 I/O 与端到端', () {
-    test('buildFileName 使用 .vboxbak 扩展名', () {
+  group('.json 文件 I/O 与端到端', () {
+    test('buildFileName 使用 .json 扩展名', () {
       final String name = BackupService.buildFileName(DateTime(2026, 10, 1, 8, 9, 10));
-      expect(name, 'vbox_backup_20261001_080910.vboxbak');
+      expect(name, 'vbox_backup_20261001_080910.json');
     });
 
     test('write / list / read / delete 往返', () async {
       final String path = await svc.writeBackupFile('{"hello":1}');
-      expect(path.endsWith('.vboxbak'), isTrue);
+      expect(path.endsWith('.json'), isTrue);
 
       final List<BackupFileInfo> files = await svc.listBackupFiles();
       expect(files.length, 1);
-      expect(files.single.name.endsWith('.vboxbak'), isTrue);
+      expect(files.single.name.endsWith('.json'), isTrue);
 
       expect(await svc.readBackupFile(path), '{"hello":1}');
       expect(await svc.deleteBackupFile(path), isTrue);
@@ -359,7 +359,7 @@ void main() {
     });
 
     test('readBackupFile 不存在 → InvalidFormatException', () async {
-      expect(() => svc.readBackupFile('${backupDir.path}/nope.vboxbak'),
+      expect(() => svc.readBackupFile('${backupDir.path}/nope.json'),
           throwsA(isA<InvalidFormatException>()));
     });
 
