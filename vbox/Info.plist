@@ -24,6 +24,7 @@
 	<array>
 		<string>apple-magnifier</string>
 		<string>tsinstall</string>
+		<string>tg</string>
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
