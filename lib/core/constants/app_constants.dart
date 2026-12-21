@@ -15,10 +15,10 @@ abstract final class AppInfo {
   static const String packageName = 'vbox';
 
   /// 语义版本（与 `pubspec.yaml` 的 `version` 前缀一致，由守卫规则 8 强制）。
-  static const String version = '3.1645.0';
+  static const String version = '3.1626.0';
 
   /// 构建号（与 `pubspec.yaml` 的 `version` 的 `+build` 段一致）。
-  static const int buildNumber = 1645;
+  static const int buildNumber = 1626;
 }
 
 /// 数据库常量（与 iOS `vbox/Services/DatabaseManager.swift` 对齐）。
@@ -33,7 +33,7 @@ abstract final class DbConstants {
   static const String backupFilePrefix = 'vbox_backup_';
 
   /// 备份文件扩展名（对齐 `contract/docs/backup_v1.md` §11 建议值）。
-  static const String backupFileExtension = '.vboxbak';
+  static const String backupFileExtension = '.json';
 }
 
 /// 网络默认值（契约 §6）。
