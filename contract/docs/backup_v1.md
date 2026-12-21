@@ -390,10 +390,10 @@ enum BackupError: LocalizedError, Sendable {
 | 项 | 状态 | 建议 |
 |----|------|------|
 | GCM tag 的显式长度 | 源码未指定（CryptoKit 默认 16） | 固定 16 字节 |
-| 备份文件扩展名 | 源码未定义 | 建议 `.vboxbak` |
+| 备份文件扩展名 | 源码未定义 | 建议 `.json`（与 iOS 端统一，跨平台兼容） |
 | 备份文件 MIME | 未定义 | `application/json` |
 | 大文件分片 | 未定义 | 备份通常 < 5MB，无需分片 |
 | 口令强度校验 | 未定义（仅检查空） | 建议前端提示 |
 | 备份文件压缩 | **未使用压缩** | 直接 JSON + Base64 |
 
-**⚠️ 重要**：源码**未使用任何压缩算法**（无 gzip/zlib），payload 是**直接 Base64 的 JSON**。Flutter 端**不得引入压缩**，否则不兼容。
+**⚠️ 重要**：源码**未使用任何压缩算法**（无 gzip/zlib）。未加密备份的 payload 是**原始 JSON 字符串**（与 iOS 端一致）；加密备份的 payload 是 **Base64 编码的密文**。Flutter 端**不得引入压缩**，否则不兼容。
