@@ -950,6 +950,39 @@ struct SettingsView: View {
                     else { Image(systemName: "chevron.right").font(.system(size: 12)).foregroundColor(.gray) }
                 }.padding(.horizontal, 16).padding(.vertical, 12)
             }
+            // Telegram 频道入口（醒目：紫色纸飞机 + 「加入频道」胶囊徽章）。
+            // 已安装 Telegram → tg://resolve?domain=Aivbox；未安装 → 浏览器 https://t.me/Aivbox。
+            Button(action: {
+                if let appURL = URL(string: "tg://resolve?domain=Aivbox"), UIApplication.shared.canOpenURL(appURL) {
+                    UIApplication.shared.open(appURL, options: [:], completionHandler: { success in
+                        if !success, let webURL = URL(string: "https://t.me/Aivbox") {
+                            UIApplication.shared.open(webURL)
+                        }
+                    })
+                } else if let webURL = URL(string: "https://t.me/Aivbox") {
+                    UIApplication.shared.open(webURL)
+                }
+            }) {
+                HStack(spacing: 10) {
+                    Image(systemName: "paperplane.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(Color(hex: "8B5CF6"))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Telegram 频道").foregroundColor(.primary)
+                        Text("官方频道 · 获取最新版本与更新通知")
+                            .font(.system(size: 11))
+                            .foregroundColor(.gray)
+                    }
+                    Spacer()
+                    Text("加入频道")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color(hex: "8B5CF6")))
+                }.padding(.horizontal, 16).padding(.vertical, 12)
+            }
+            .buttonStyle(.plain)
         }
     }
 
