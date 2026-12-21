@@ -1,3 +1,17 @@
+## 项目
+
+- GitHub: https://github.com/hf805864818/vbox-ios
+- Telegram 频道: https://t.me/Aivbox
+- 许可: [AGPL-3.0](LICENSE)
+
+## 许可
+
+原创代码采用 **AGPL-3.0**（GNU Affero General Public License v3.0），见 [LICENSE](LICENSE)。
+第三方组件（阿里播放器 SDK、IJKPlayer、mpv、NodeMobile 等）保留各自原许可，
+见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+---
+
 # vbox - 多端聚合视频播放器
 
 iOS 端：基于 Myapp3.1 (TVBox 架构) 开发 iOS 版本（`vbox/`，Swift / SwiftUI）。
