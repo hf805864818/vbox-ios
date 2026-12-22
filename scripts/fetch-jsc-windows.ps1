@@ -14,7 +14,7 @@
 # build-jsc-windows.ps1 亦会内联调用本脚本。
 #
 # 用法：pwsh scripts/fetch-jsc-windows.ps1 [-Force]
-# 环境变量：JSC_WINDOWS_WEBKIT_REV  覆盖 Playwright WebKit revision（默认自动解析）
+# 环境变量：JSC_WINDOWS_WEBKIT_REV  覆盖 Playwright WebKit revision（默认 pinned 2414）
 param(
     [string]$Rev = $env:JSC_WINDOWS_WEBKIT_REV,
     [switch]$Force
@@ -24,8 +24,10 @@ $ErrorActionPreference = "Stop"
 
 $root = Split-Path $PSScriptRoot -Parent
 $vendor = Join-Path $root "build/vbox-jsc/windows/vendor"
-$browsersUrl = "https://raw.githubusercontent.com/microsoft/playwright/main/packages/playwright-core/browsers.json"
-$defaultRev = "2367"
+# pinned rev：CI 可复现。曾自动跟随 Playwright main 的 browsers.json，
+# 上游从 2414 升到 2416 后 Windows smoke_test（vj_* 语义）失败，故固定回
+# 已验证通过的 2414；需要升级时用 -Rev 或 JSC_WINDOWS_WEBKIT_REV 显式覆盖。
+$pinnedRev = "2414"
 
 # 幂等：JavaScriptCore.dll 已就位则退出（-Force 强制重取）
 $jscDll = Join-Path $vendor "JavaScriptCore.dll"
@@ -34,18 +36,9 @@ if ((Test-Path $jscDll) -and -not $Force) {
     exit 0
 }
 
-# 解析 revision：优先自动读 Playwright 官方 browsers.json，失败回退 pinned rev
-if (-not $Rev) {
-    try {
-        $browsers = Invoke-RestMethod -Uri $browsersUrl -TimeoutSec 30
-        $Rev = ($browsers.browsers | Where-Object { $_.name -eq "webkit" } |
-                Select-Object -First 1).revision
-    } catch {
-        Write-Host "⚠️  解析 browsers.json 失败，回退默认 rev $defaultRev：$($_.Exception.Message)"
-        $Rev = $defaultRev
-    }
-}
-if (-not $Rev) { $Rev = $defaultRev }
+# 解析 revision：显式指定（-Rev / JSC_WINDOWS_WEBKIT_REV）优先；否则用 pinned rev。
+if (-not $Rev) { $Rev = $pinnedRev }
+Write-Host "📌 使用 pinned WebKit rev $Rev（可用 -Rev / JSC_WINDOWS_WEBKIT_REV 覆盖）"
 
 $url = "https://playwright.download.prss.microsoft.com/dbazure/download/playwright/builds/webkit/$Rev/webkit-win64.zip"
 New-Item -ItemType Directory -Force -Path $vendor | Out-Null
