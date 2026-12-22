@@ -271,7 +271,7 @@ void main() {
       final CloudDriveCredentialStore store =
           CloudDriveCredentialStore(pm);
       await store.saveAll(<String, CloudDriveCredential>{
-        'quark': const CloudDriveCredential(
+        'quark': CloudDriveCredential(
           driveType: 'quark',
           authType: CloudDriveAuthType.qr,
           refreshToken: 'token-abc',
