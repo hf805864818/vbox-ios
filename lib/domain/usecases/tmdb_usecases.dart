@@ -156,7 +156,7 @@ class TmdbUseCases {
     if (people.isEmpty) return const <TmdbPerson>[];
     String? rewrite(String? url) {
       if (url == null || url.isEmpty) return null;
-      final String path =
+      final String? path =
           url.startsWith(kTmdbImageBaseUrl) ? url.substring(kTmdbImageBaseUrl.length) : null;
       if (path == null) return url;
       // 直连用 Bunny 域；代理用旧图床域（vbox.ltd 对 images.tmdb.org 返回 403）。
