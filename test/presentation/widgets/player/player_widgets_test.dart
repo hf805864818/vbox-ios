@@ -458,7 +458,10 @@ void main() {
       await tester.pumpWidget(_host(PlayerControlsView(controller: c)));
       c.openToolsMenu();
       await tester.pump();
-      expect(find.text('更多'), findsOneWidget);
+      // 紧凑竖条无标题栏（对齐 iOS ToolsQuickMenuV2）：按菜单项断言。
+      expect(find.text('长按倍速'), findsOneWidget);
+      expect(find.text('自动播放'), findsOneWidget);
+      expect(find.byType(Switch), findsNWidgets(4));
     });
 
     testWidgets('横屏解锁态：左缘锁按钮可见且回调触发', (WidgetTester tester) async {
