@@ -17,6 +17,8 @@ import 'package:flutter/material.dart';
 import '../../data/datasources/local/backup_manager.dart';
 import '../../data/datasources/local/backup_payload.dart';
 import '../../data/datasources/local/backup_service.dart';
+import '../../data/datasources/remote/node_credential_sync_service.dart';
+import '../../domain/entities/cloud/node_credential_sync.dart';
 import '../../platform/node/node_runtime_manager.dart';
 
 /// 备份 / 还原页。
@@ -187,6 +189,32 @@ class _BackupPageState extends State<BackupPage> {
         categories: options.categories,
         strategy: options.strategy,
       );
+      // 网盘凭据还原后自动推送到 Node 常驻系统（对齐 iOS
+      // `BackupManager.restore`：`if result.restored.contains(.cloudCredentials)
+      // { await NodeCredentialSyncService.shared.syncNow(direction: .push) }`）。
+      //
+      // 原因：Flutter 的 `CloudDriveCredentialStore` 与 Node 的 credential store
+      // 是两套存储。还原只写本机凭据存储，Node 托管盘（夸克Node / UC网盘Node /
+      // 百度网盘Node / 115 / 123 / 139 / 189 / 迅雷 / 光鸭 / 蜗牛 / B站）在
+      // Node 侧读不到 cookie → 播放报「还没有配置 XX Cookie（HTTP 500）」。
+      //
+      // 失败不阻断还原结果（Node 未就绪/未启动时静默跳过，下次启动
+      // `onNodeReady` 仍会补推一次）。
+      if (report.counts[BackupCategory.cloudCredentials] != null &&
+          report.counts[BackupCategory.cloudCredentials]! > 0) {
+        try {
+          final NodeCredentialSyncSummary pushResult =
+              await NodeCredentialSyncService(
+                      client: LocalNodeCredentialApiClient())
+                  .syncNow(NodeCredentialSyncDirection.push);
+          if (pushResult.errors.isNotEmpty) {
+            debugPrint('[Backup] 还原后 Node 凭据推送有 '
+                '${pushResult.errors.length} 项失败：${pushResult.errors.first}');
+          }
+        } catch (e) {
+          debugPrint('[Backup] 还原后 Node 凭据推送失败：$e');
+        }
+      }
       if (!mounted) return;
       final String missing =
           report.missing.isEmpty ? '' : '，跳过 ${report.missing.length} 个空类目';
