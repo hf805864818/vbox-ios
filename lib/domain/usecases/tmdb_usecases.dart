@@ -83,18 +83,27 @@ class TmdbUseCases {
       final TmdbImageRoute route = results[2] as TmdbImageRoute;
       final bool direct = route == TmdbImageRoute.direct;
 
-      /// 主 URL：直连线路取 Bunny 原始地址，否则套代理。
+      /// 主 URL：直连线路取 Bunny 原始地址（images.tmdb.org）；代理线路套代理。
+      ///
+      /// 注意：代理线路必须用旧图床域 `image.tmdb.org`——默认代理 vbox.ltd
+      /// 只放行该域，对 `images.tmdb.org` 返回 403（实测）。直连线路仍用
+      /// Bunny 域（探测已确认可用）。
       String? primary(String path, String size) {
         if (path.isEmpty) return null;
-        final String raw = TmdbDatasource.imageUrl(path, size, direct: true);
-        return direct ? raw : _datasource.proxiedImageUrl(raw);
+        if (!direct) {
+          return _datasource.proxiedImageUrl(
+            TmdbDatasource.imageUrl(path, size, direct: false),
+          );
+        }
+        return TmdbDatasource.imageUrl(path, size, direct: true);
       }
 
-      /// 兜底 URL：仅直连线路存在（代理版）；代理线路主 URL 已是代理 → null。
+      /// 兜底 URL：仅直连线路存在（代理版，用旧图床域 `image.tmdb.org`）；
+      /// 代理线路主 URL 已是代理 → null。
       String? fallback(String path, String size) {
         if (path.isEmpty || !direct) return null;
         return _datasource.proxiedImageUrl(
-          TmdbDatasource.imageUrl(path, size, direct: true),
+          TmdbDatasource.imageUrl(path, size, direct: false),
         );
       }
 
@@ -147,10 +156,13 @@ class TmdbUseCases {
     if (people.isEmpty) return const <TmdbPerson>[];
     String? rewrite(String? url) {
       if (url == null || url.isEmpty) return null;
-      final String raw = url.startsWith(kTmdbImageBaseUrl)
-          ? '$kTmdbImageDirectBaseUrl${url.substring(kTmdbImageBaseUrl.length)}'
-          : url;
-      return direct ? raw : _datasource.proxiedImageUrl(raw);
+      final String path =
+          url.startsWith(kTmdbImageBaseUrl) ? url.substring(kTmdbImageBaseUrl.length) : null;
+      if (path == null) return url;
+      // 直连用 Bunny 域；代理用旧图床域（vbox.ltd 对 images.tmdb.org 返回 403）。
+      return direct
+          ? '$kTmdbImageDirectBaseUrl$path'
+          : _datasource.proxiedImageUrl('$kTmdbImageBaseUrl$path');
     }
 
     return <TmdbPerson>[
