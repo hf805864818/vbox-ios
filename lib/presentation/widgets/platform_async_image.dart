@@ -503,7 +503,10 @@ class _ByteFetchImageState extends State<_ByteFetchImage> {
       }
       final HttpClientResponse response =
           await request.close().timeout(widget.timeout);
-      if (response.statusCode != 200) return null;
+      if (response.statusCode != 200) {
+        debugPrint('[Image] HTTP ${response.statusCode}：${widget.url}');
+        return null;
+      }
       final BytesBuilder builder = BytesBuilder(copy: false);
       // 读取用独立超时：连接/首包已经用 [widget.timeout] 卡住，这里放宽到
       // [widget.readTimeout]，避免慢网下大图被中途放弃而级联到低清兜底。
@@ -516,7 +519,8 @@ class _ByteFetchImageState extends State<_ByteFetchImage> {
       if (transform != null) bytes = transform(bytes);
       _ImageByteCache.put(key, bytes);
       return bytes;
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[Image] 拉取失败：${widget.url} ← $e');
       return null;
     } finally {
       client.close(force: true);
