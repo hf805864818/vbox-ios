@@ -1,16 +1,19 @@
 /// 表现层：清晰度面板（批次 C · C-04）。
 ///
-/// 对齐 iOS 清晰度选择（`标清 / 高清 / 蓝光` 列表，当前项高亮）。
+/// 对齐 iOS `QualityPickerPanelV2`（[PlayerViewsV2.swift](../../../../../vbox/Views/PlayerViewsV2.swift#L9856)）：
+/// 紧凑竖条小弹窗（宽 100/110），无标题栏；当前项蓝色高亮 + 勾选。
 /// 纯受控：选项 / 当前索引 / 回调经参数注入。
 library;
 
 import 'package:flutter/material.dart';
 
+import '../../../theme/tokens/colors.dart';
+import '../../../theme/tokens/radii.dart';
 import '../../../theme/tokens/spacing.dart';
 import '../../../theme/tokens/typography.dart';
 import 'player_panel_container.dart';
 
-/// 清晰度面板（含壳）。
+/// 清晰度面板（紧凑竖条，对齐 iOS）。
 class QualityPickerPanel extends StatelessWidget {
   /// 构造。
   const QualityPickerPanel({
@@ -35,18 +38,22 @@ class QualityPickerPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return PlayerPanelContainer(
-      title: '清晰度',
-      onClose: onClose,
+    return Material(
+      color: VboxColors.playerPanelBackground,
+      borderRadius: BorderRadius.circular(VboxRadii.r10),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          for (int i = 0; i < qualities.length; i++)
+          for (int i = 0; i < qualities.length; i++) ...<Widget>[
             _QualityRow(
               label: qualities[i],
               selected: i == selectedIndex,
               onTap: onSelect == null ? null : () => onSelect!(i),
             ),
+            if (i != qualities.length - 1)
+              const Divider(height: 1, color: Colors.white12),
+          ],
         ],
       ),
     );
@@ -70,25 +77,28 @@ class _QualityRow extends StatelessWidget {
     final Color fg = selected ? playerPanelAccent : Colors.white70;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
+      child: Container(
         padding: const EdgeInsets.symmetric(
           horizontal: VboxSpacing.md,
-          vertical: VboxSpacing.md,
+          vertical: 10,
         ),
+        color: selected
+            ? playerPanelAccent.withValues(alpha: 0.15)
+            : Colors.transparent,
         child: Row(
           children: <Widget>[
             Text(
               label,
               style: TextStyle(
-                fontSize: VboxTypography.s14,
+                fontSize: VboxTypography.s13,
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                 color: fg,
               ),
             ),
             const Spacer(),
             if (selected)
-              const Icon(Icons.check_rounded, size: 18, color: playerPanelAccent),
+              const Icon(Icons.check_rounded,
+                  size: 14, color: playerPanelAccent),
           ],
         ),
       ),
