@@ -1860,11 +1860,18 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _scheduleHide();
   }
 
-  /// 点击屏幕：锁定态仅短暂唤出锁按钮（3s）；解锁态切换控制层显隐。
+  /// 点击屏幕：锁定态仅短暂唤出锁按钮（3s）；解锁态若有面板打开先关闭
+  /// 面板（对齐 iOS：点空白关闭弹窗），否则切换控制层显隐。
   void _toggleControls() {
     if (_controls.orientationLocked) {
       setState(() => _lockButtonVisible = true);
       _scheduleLockHide();
+      return;
+    }
+    // 有弹窗/面板打开 → 点击空白（面板下的画面）关闭面板，不切换控制层。
+    if (_controls.hasAnyPanelOpen) {
+      _controls.closeAllPanels();
+      _scheduleHide();
       return;
     }
     setState(() => _controlsVisible = !_controlsVisible);
