@@ -704,14 +704,6 @@ class BackupService {
     }
   }
 
-  static Object? _tryDecodeJson(String raw) {
-    try {
-      return jsonDecode(raw);
-    } catch (_) {
-      return null;
-    }
-  }
-
   /// 构造备份元数据（`appVersion` 取当前版本）。
   static BackupMeta buildMeta({String account = ''}) => BackupMeta(
         appName: AppInfo.displayName,
