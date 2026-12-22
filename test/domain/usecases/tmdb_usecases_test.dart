@@ -100,7 +100,8 @@ void main() {
     final TmdbEnrichment e = result.valueOrNull!;
 
     expect(e.posterUrl, '$kTmdbImageDirectBaseUrl/original/p.jpg');
-    expect(e.posterFallbackUrl, 'PROXY:$kTmdbImageDirectBaseUrl/original/p.jpg');
+    // 兜底走代理：代理只放行旧图床域 image.tmdb.org（不是 Bunny 域）。
+    expect(e.posterFallbackUrl, 'PROXY:$kTmdbImageBaseUrl/original/p.jpg');
     expect(e.logoUrl, '$kTmdbImageDirectBaseUrl/w500/l.png');
     expect(e.backdropUrl, '$kTmdbImageDirectBaseUrl/original/b1.jpg');
 
@@ -109,14 +110,14 @@ void main() {
     expect(e.stillUrls.first, '$kTmdbImageDirectBaseUrl/w780/b1.jpg');
     expect(e.stillFallbackUrls.length, 2);
     expect(e.stillFallbackUrls.first,
-        'PROXY:$kTmdbImageDirectBaseUrl/w780/b1.jpg');
+        'PROXY:$kTmdbImageBaseUrl/w780/b1.jpg');
 
     // 全屏原图：与 w780 同序，直连线路下同样带代理兜底。
     expect(e.stillHdUrls.length, 2);
     expect(e.stillHdUrls.first, '$kTmdbImageDirectBaseUrl/original/b1.jpg');
     expect(e.stillHdFallbackUrls.length, 2);
     expect(e.stillHdFallbackUrls.first,
-        'PROXY:$kTmdbImageDirectBaseUrl/original/b1.jpg');
+        'PROXY:$kTmdbImageBaseUrl/original/b1.jpg');
 
     // 演职头像同样走直连（否则封面正常、头像全空）。
     expect(e.actors.single.coverUrl, '$kTmdbImageDirectBaseUrl/w185/a.jpg');
@@ -137,12 +138,11 @@ void main() {
     final TmdbEnrichment e =
         (await uc.enrich(name: '搏击俱乐部')).valueOrNull!;
 
-    expect(e.posterUrl, 'PROXY:$kTmdbImageDirectBaseUrl/original/p.jpg');
+    expect(e.posterUrl, 'PROXY:$kTmdbImageBaseUrl/original/p.jpg');
     expect(e.posterFallbackUrl, isNull);
-    expect(e.stillUrls.first, 'PROXY:$kTmdbImageDirectBaseUrl/w780/b1.jpg');
+    expect(e.stillUrls.first, 'PROXY:$kTmdbImageBaseUrl/w780/b1.jpg');
     expect(e.stillFallbackUrls, isEmpty);
-    expect(e.stillHdUrls.first,
-        'PROXY:$kTmdbImageDirectBaseUrl/original/b1.jpg');
+    expect(e.stillHdUrls.first, 'PROXY:$kTmdbImageBaseUrl/original/b1.jpg');
     expect(e.stillHdFallbackUrls, isEmpty);
   });
 
