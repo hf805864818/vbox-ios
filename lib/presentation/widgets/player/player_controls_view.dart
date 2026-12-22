@@ -2,7 +2,7 @@
 ///
 /// 组装 [PlayerTopBar] ＋ [PlayerProgressBar] ＋ [PlayerBottomBar] ＋ 各类面板
 /// （选集 / 清晰度 / 倍速 / 内核 / 弹幕设置），另含左缘方向锁定覆盖层。
-/// 面板摆放随形态：竖屏底部抽屉、横屏右侧滑出。
+/// 面板摆放对齐 iOS PlayerViewsV2：逐弹窗居中 / 右下 / 右上 / 竖屏底部抽屉。
 ///
 /// 纯受控：全部状态与动作来自 [PlayerControlsController]；视频画面由调用方
 /// 经 [videoBuilder] 注入（控制层不关心具体渲染后端）。
@@ -244,7 +244,16 @@ class _BottomControls extends StatelessWidget {
   }
 }
 
-/// 面板宿主：按形态摆放当前打开的面板（竖屏底部抽屉 / 横屏右侧滑出）。
+/// 面板宿主：逐弹窗按 iOS `PlayerViewsV2.swift`（L7006–L7472）定位：
+///  - 居中弹窗（横屏）：选集 / 弹幕设置（上移 40）；
+///  - 居中弹窗（任意形态）：片头片尾 / 搜索弹幕 / 长按倍速 / 字幕设置；
+///  - 居中弹窗（竖屏，`PortraitPopupView`）：选集 / 弹幕设置 / 内核；
+///  - 右下小条（进度条上方）：清晰度 / 倍速 / 内核（横屏）；
+///  - 右上菜单：更多（三点按钮下方）；
+///  - 其余竖屏：居中（宽 300）。
+///
+/// 每个面板都自带全屏半透明遮罩层 `GestureDetector(onTap: closeAllPanels)`，
+/// 点击空白即关闭（对齐 iOS 各弹窗的 `Color.black.opacity(0.3/0.4).onTapGesture`）。
 class _PanelHost extends StatelessWidget {
   const _PanelHost({
     required this.controller,
@@ -271,21 +280,119 @@ class _PanelHost extends StatelessWidget {
   Widget build(BuildContext context) {
     final Widget? panel = _currentPanel();
     if (panel == null) return const SizedBox.shrink();
-    final double? width = landscape ? 380.0 : null;
-    return Positioned(
-      left: landscape ? null : 0,
-      right: 0,
-      bottom: 0,
-      top: landscape ? 0 : null,
-      width: width,
-      child: SafeArea(
-        top: landscape,
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 160),
-          switchInCurve: Curves.easeOut,
-          switchOutCurve: Curves.easeIn,
-          child: panel,
+
+    final Size size = MediaQuery.sizeOf(context);
+    final bool tools = controller.showToolsMenu;
+    final bool episode = controller.showEpisodePicker;
+    final bool quality = controller.showQualityPicker;
+    final bool speed = controller.showSpeedPicker;
+    final bool engine = controller.showEnginePicker;
+    final bool danmaku = controller.showDanmakuSettings;
+    final bool skip = controller.showSkipSettings;
+    final bool search = controller.showDanmakuSearch;
+    final bool longPress = controller.showLongPressSpeedSettings;
+    final bool subtitle = controller.showSubtitleSettings;
+
+    // ── 几何：对齐 iOS PlayerViewsV2.swift 的 .frame / .position ────────
+    double? width;
+    double? height;
+    if (tools) {
+      width = 150.0;
+    } else if (episode) {
+      width = landscape
+          ? (size.width * 0.5).clamp(230.0, 320.0)
+          : (size.width * 0.75).clamp(240.0, 300.0);
+    } else if (quality) {
+      width = landscape ? 100.0 : 110.0;
+    } else if (speed) {
+      width = landscape ? 90.0 : 100.0;
+    } else if (engine) {
+      width = landscape ? 180.0 : (size.width * 0.75).clamp(220.0, 300.0);
+      height = 220.0;
+    } else if (danmaku) {
+      width = landscape
+          ? (size.width * 0.5).clamp(280.0, 320.0)
+          : (size.width * 0.75).clamp(280.0, 300.0);
+    } else if (skip) {
+      width = 300.0;
+    } else if (search) {
+      width = 300.0;
+    } else if (longPress) {
+      width = 300.0;
+    } else if (subtitle) {
+      width = 300.0;
+    }
+
+    final Widget sized = SizedBox(width: width, height: height, child: panel);
+
+    final Widget mask = Positioned.fill(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: controller.closeAllPanels,
+        child: ColoredBox(
+          color: Colors.black.withValues(alpha: tools ? 0.001 : 0.35),
         ),
+      ),
+    );
+
+    Widget? overlay;
+    if (tools) {
+      // 右上角、三点按钮下方（iOS position(x: w-70.5, y: 155)）。
+      overlay = Positioned(
+        top: landscape ? 8.0 : 56.0,
+        right: 12.0,
+        child: SafeArea(child: sized),
+      );
+    } else if (quality) {
+      // 右下角、进度条上方（iOS x: w-53 / w-75, y: h-200 / h-260）。
+      overlay = Positioned(
+        right: landscape ? 16.0 : 20.0,
+        bottom: landscape ? 140.0 : 186.0,
+        child: SafeArea(child: sized),
+      );
+    } else if (speed && landscape) {
+      overlay = Positioned(
+        right: 14.0,
+        bottom: 100.0,
+        child: SafeArea(child: sized),
+      );
+    } else if (engine && landscape) {
+      overlay = Positioned(
+        right: 14.0,
+        bottom: 70.0,
+        child: SafeArea(child: sized),
+      );
+    } else if ((episode && landscape) || (danmaku && landscape)) {
+      // 居中，向上偏 40（iOS position(x: w/2, y: h/2 - 40)）。
+      overlay = Positioned.fill(
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 80),
+            child: Center(child: sized),
+          ),
+        ),
+      );
+    } else if (speed && !landscape) {
+      overlay = Positioned(
+        right: 30.0,
+        bottom: 100.0,
+        child: SafeArea(child: sized),
+      );
+    } else {
+      // 其余（长按倍速 / 片头片尾 / 搜索弹幕 / 字幕设置 / 竖屏的选集、弹幕设置、内核）
+      // 一律居中（iOS .position(x: w/2, y: h/2)）。
+      overlay = Positioned.fill(
+        child: SafeArea(child: Center(child: sized)),
+      );
+    }
+
+    return Positioned.fill(
+      child: Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          mask,
+          overlay!,
+        ],
       ),
     );
   }
@@ -342,9 +449,11 @@ class _PanelHost extends StatelessWidget {
         key: const ValueKey<String>('danmaku'),
         title: '弹幕设置',
         onClose: close,
-        child: DanmakuSettingsPanelBody(
-          settings: s,
-          onChanged: onDanmakuSettingsChanged ?? (_) {},
+        child: SingleChildScrollView(
+          child: DanmakuSettingsPanelBody(
+            settings: s,
+            onChanged: onDanmakuSettingsChanged ?? (_) {},
+          ),
         ),
       );
     }
@@ -379,15 +488,15 @@ class _PanelHost extends StatelessWidget {
       );
     }
     if (controller.showDanmakuSearch) {
-      final Future<List<DanmakuAnimeMatch>> Function(String)? search =
+      final Future<List<DanmakuAnimeMatch>> Function(String)? s2 =
           danmakuSearch;
-      final Future<List<DanmakuEpisodeInfo>> Function(int)? loadEpisodes =
+      final Future<List<DanmakuEpisodeInfo>> Function(int)? l2 =
           danmakuLoadEpisodes;
-      if (search == null || loadEpisodes == null) return null;
+      if (s2 == null || l2 == null) return null;
       return DanmakuSearchPanel(
         key: const ValueKey<String>('danmakuSearch'),
-        search: search,
-        loadEpisodes: loadEpisodes,
+        search: s2,
+        loadEpisodes: l2,
         onSelectEpisode: onSelectDanmakuEpisode == null
             ? null
             : (DanmakuEpisodeInfo e) {
