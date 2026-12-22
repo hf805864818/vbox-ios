@@ -32,8 +32,10 @@ import '../../../contract/prefs_keys.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/storage/file_store.dart';
 import '../../../core/storage/storage_paths.dart';
+import '../../../domain/entities/cloud/cloud_drive.dart';
 import 'backup_manager.dart';
 import 'backup_payload.dart';
+import 'cloud_drive_credential_store.dart';
 import 'database_manager.dart';
 import 'prefs_manager.dart';
 
@@ -133,17 +135,25 @@ class BackupService {
   BackupService({
     DatabaseManager? db,
     PrefsManager? prefs,
+    CloudDriveCredentialStore? credentialStore,
     String? Function()? lxPluginsDirPath,
     String? Function()? allSourcesCachePath,
     String? Function()? spiderDirPath,
   })  : _db = db ?? DatabaseManager.instance,
         _prefs = prefs ?? PrefsManager.instance,
+        _credentialStore = credentialStore,
         _lxPluginsDirPath = lxPluginsDirPath,
         _allSourcesCachePath = allSourcesCachePath,
         _spiderDirPath = spiderDirPath;
 
   final DatabaseManager _db;
   final PrefsManager _prefs;
+
+  /// 网盘凭据存储（供 iOS 结构化格式 dump/restore 使用；缺省按需懒建）。
+  final CloudDriveCredentialStore? _credentialStore;
+  CloudDriveCredentialStore get _credStore =>
+      _credentialStore ?? CloudDriveCredentialStore(_prefs);
+
   final String? Function()? _lxPluginsDirPath;
   final String? Function()? _allSourcesCachePath;
   final String? Function()? _spiderDirPath;
@@ -299,15 +309,34 @@ class BackupService {
     return out;
   }
 
+  /// 采集网盘凭据 —— 输出 **iOS `CredentialsSnapshot` 同款结构**：
+  ///
+  /// ```json
+  /// { "credentials": { "<driveType>": <CloudDriveCredential>, ... },
+  ///   "tokens": [ <DriveToken>, ... ] }
+  /// ```
+  ///
+  /// 这样 Flutter 导出的备份可直接被 iOS 端 `JSONDecoder` 解码还原；
+  /// 旧版（key 为 `cloud_drive_credentials_v1` 等三键）由 `_restoreCredentials` 兼容。
   Future<Map<String, Object?>> _dumpCredentials() async {
     final Map<String, Object?> credentials = <String, Object?>{};
-    for (final String k in kCloudCredentialKeys) {
-      final Object? v = await _prefs.get(k);
-      if (v == null || '$v'.isEmpty) continue;
-      // 若本身是 JSON 对象则原样内嵌，否则以字符串承载（本机无非结构化凭据模型）。
-      credentials[k] = _tryDecodeJson('$v') ?? '$v';
+    try {
+      final Map<String, CloudDriveCredential> all =
+          await _credStore.loadAll();
+      for (final MapEntry<String, CloudDriveCredential> e in all.entries) {
+        credentials[e.key] = e.value.toJson();
+      }
+      final List<DriveToken> tokens = await _credStore.loadTokens();
+      return <String, Object?>{
+        'credentials': credentials,
+        'tokens': <Object?>[
+          for (final DriveToken tk in tokens) tk.toJson(),
+        ],
+      };
+    } catch (_) {
+      // 极端情况（凭据存储读失败）→ 返回空结构，不阻断其余类目备份。
+      return <String, Object?>{'credentials': <String, Object?>{}, 'tokens': <Object?>[]};
     }
-    return <String, Object?>{'credentials': credentials, 'tokens': <Object?>[]};
   }
 
   // ─────────────────────────────────────────────────────────
@@ -508,7 +537,75 @@ class BackupService {
   ) async {
     final Object? rawCreds = snap['credentials'];
     if (rawCreds is! Map) return 0;
+
+    // ── 格式判定：iOS 结构化（key=网盘类型） vs 旧 Flutter 三键格式 ──
+    final Set<String> legacyKeys = kCloudCredentialKeys.toSet();
+    final bool isIosFormat = rawCreds.keys
+        .any((Object? k) => k != null && !legacyKeys.contains(k.toString()));
+
     int n = 0;
+    if (isIosFormat) {
+      // iOS 的 CredentialsSnapshot：{ "<driveType>": <CloudDriveCredential> } + tokens[]
+      final Map<String, CloudDriveCredential> parsed =
+          <String, CloudDriveCredential>{};
+      for (final MapEntry<Object?, Object?> entry in rawCreds.entries) {
+        final String driveType = entry.key?.toString() ?? '';
+        if (driveType.isEmpty) continue;
+        final Object? value = entry.value;
+        if (value is! Map) continue;
+        final Map<String, dynamic> map = <String, dynamic>{
+          for (final MapEntry<Object?, Object?> f in value.entries)
+            f.key.toString(): f.value,
+        };
+        // 兜底：缺 driveType 时用 key 补上。
+        map['driveType'] = (map['driveType'] as String?)?.isNotEmpty == true
+            ? map['driveType']
+            : driveType;
+        try {
+          final CloudDriveCredential cred = CloudDriveCredential.fromJson(map);
+          if (strategy == ConflictStrategy.merge) {
+            final Object? existing = (await _credStore.loadAll())[driveType];
+            if (existing != null) continue;
+          }
+          parsed[driveType] = cred;
+          n++;
+        } catch (_) {
+          // 单条解析失败 → 跳过（其余照常还原）。
+        }
+      }
+      if (parsed.isNotEmpty) {
+        if (strategy == ConflictStrategy.overwrite) {
+          await _credStore.saveAll(parsed);
+        } else {
+          // merge：保留本机已有，仅补缺（parsed 已在上面按 existing 过滤）。
+          final Map<String, CloudDriveCredential> merged =
+              <String, CloudDriveCredential>{
+            ...await _credStore.loadAll(),
+            ...parsed,
+          };
+          await _credStore.saveAll(merged);
+        }
+      }
+      // tokens 向量（手动 Token）
+      final Object? rawTokens = snap['tokens'];
+      if (rawTokens is List) {
+        final List<DriveToken> tokens = <DriveToken>[];
+        for (final Object? item in rawTokens) {
+          if (item is! Map) continue;
+          tokens.add(DriveToken.fromJson(<String, dynamic>{
+            for (final MapEntry<Object?, Object?> f in item.entries)
+              f.key.toString(): f.value,
+          }));
+        }
+        if (tokens.isNotEmpty) {
+          await _credStore.saveTokens(tokens);
+          n += tokens.length;
+        }
+      }
+      return n;
+    }
+
+    // ── 旧 Flutter 三键格式（向后兼容） ──
     for (final String k in kCloudCredentialKeys) {
       final Object? v = rawCreds[k];
       if (v == null) continue;
