@@ -21,8 +21,10 @@ import 'package:vbox/core/storage/storage_paths.dart';
 import 'package:vbox/data/datasources/local/backup_manager.dart';
 import 'package:vbox/data/datasources/local/backup_payload.dart';
 import 'package:vbox/data/datasources/local/backup_service.dart';
+import 'package:vbox/data/datasources/local/cloud_drive_credential_store.dart';
 import 'package:vbox/data/datasources/local/database_manager.dart';
 import 'package:vbox/data/datasources/local/prefs_manager.dart';
+import 'package:vbox/domain/entities/cloud/cloud_drive.dart';
 
 Future<void> _deleteDbFiles(String path) async {
   for (final String suffix in <String>['', '-wal', '-shm', '-journal']) {
@@ -264,13 +266,54 @@ void main() {
           '2026.10.01.1');
     });
 
-    test('cloudCredentials 走安全存储，dump/restore 往返', () async {
-      await pm.set('cloud_drive_credentials_v1', '{"quark":"token-abc"}');
+    test('cloudCredentials 走安全存储，dump/restore 往返（iOS 结构化格式）', () async {
+      // 用 CloudDriveCredentialStore 写入一条 quark 凭据（对齐 iOS CredentialsSnapshot）。
+      final CloudDriveCredentialStore store =
+          CloudDriveCredentialStore(pm);
+      await store.saveAll(<String, CloudDriveCredential>{
+        'quark': const CloudDriveCredential(
+          driveType: 'quark',
+          authType: CloudDriveAuthType.qr,
+          refreshToken: 'token-abc',
+          updatedAt: DateTime.utc(2026, 12, 21),
+          state: CloudDriveAuthState.valid,
+        ),
+      });
+
       final BackupPayload p = await svc.dump(
         categories: <BackupCategory>{BackupCategory.cloudCredentials},
       );
-      await pm.remove('cloud_drive_credentials_v1');
+      // dump 输出应为 iOS 同款结构：credentials 的 key 是网盘类型。
+      final Map<dynamic, dynamic> snap = p.readCategory(
+          BackupCategory.cloudCredentials)! as Map<dynamic, dynamic>;
+      final Map<dynamic, dynamic> creds =
+          snap['credentials']! as Map<dynamic, dynamic>;
+      expect(creds.containsKey('quark'), isTrue);
+      expect((creds['quark'] as Map)['refreshToken'], 'token-abc');
 
+      await store.clear();
+      await svc.restore(
+        payload: p,
+        categories: <BackupCategory>{BackupCategory.cloudCredentials},
+        strategy: ConflictStrategy.overwrite,
+      );
+      final CloudDriveCredential? restored =
+          await store.credential(CloudDriveType.quark);
+      expect(restored?.refreshToken, 'token-abc');
+    });
+
+    test('cloudCredentials 兼容旧 Flutter 三键格式（向后兼容）', () async {
+      await pm.set('cloud_drive_credentials_v1', '{"quark":"token-abc"}');
+
+      final BackupPayload p = BackupPayload();
+      p.putCategory(BackupCategory.cloudCredentials, <String, Object?>{
+        'credentials': <String, Object?>{
+          'cloud_drive_credentials_v1': '{"quark":"token-abc"}',
+        },
+        'tokens': <Object?>[],
+      });
+
+      await pm.remove('cloud_drive_credentials_v1');
       await svc.restore(
         payload: p,
         categories: <BackupCategory>{BackupCategory.cloudCredentials},
