@@ -1,16 +1,19 @@
 /// 表现层：倍速面板（批次 C · C-04）。
 ///
-/// 对齐 iOS 倍速选择（常用档位列表，当前倍速高亮；点选后切换并关闭）。
+/// 对齐 iOS `PlayerSettingsPanelV2`（[PlayerViewsV2.swift](../../../../../vbox/Views/PlayerViewsV2.swift#L9633)）：
+/// 紧凑竖条小弹窗（宽 90/100），无标题栏；当前倍速高亮 + 勾选，点选后切换并关闭。
 /// 纯受控：档位 / 当前值 / 回调经参数注入。
 library;
 
 import 'package:flutter/material.dart';
 
+import '../../../theme/tokens/colors.dart';
+import '../../../theme/tokens/radii.dart';
 import '../../../theme/tokens/spacing.dart';
 import '../../../theme/tokens/typography.dart';
 import 'player_panel_container.dart';
 
-/// 倍速面板（含壳）。
+/// 倍速面板（紧凑竖条，对齐 iOS）。
 class SpeedPickerPanel extends StatelessWidget {
   /// 构造。
   const SpeedPickerPanel({
@@ -42,18 +45,22 @@ class SpeedPickerPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final List<double> list = speeds.toSet().toList()
       ..sort((double a, double b) => a.compareTo(b));
-    return PlayerPanelContainer(
-      title: '倍速',
-      onClose: onClose,
+    return Material(
+      color: VboxColors.playerPanelBackground,
+      borderRadius: BorderRadius.circular(VboxRadii.r10),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          for (final double s in list)
+          for (int i = 0; i < list.length; i++) ...<Widget>[
             _SpeedRow(
-              label: _fmt(s),
-              selected: (s - current).abs() < 0.001,
-              onTap: onSelect == null ? null : () => onSelect!(s),
+              label: _fmt(list[i]),
+              selected: (list[i] - current).abs() < 0.001,
+              onTap: onSelect == null ? null : () => onSelect!(list[i]),
             ),
+            if (i != list.length - 1)
+              const Divider(height: 1, color: Colors.white12),
+          ],
         ],
       ),
     );
@@ -87,25 +94,28 @@ class _SpeedRow extends StatelessWidget {
     final Color fg = selected ? playerPanelAccent : Colors.white70;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
+      child: Container(
         padding: const EdgeInsets.symmetric(
-          horizontal: VboxSpacing.md,
-          vertical: VboxSpacing.md,
+          horizontal: VboxSpacing.sm,
+          vertical: 8,
         ),
+        color: selected
+            ? playerPanelAccent.withValues(alpha: 0.15)
+            : Colors.transparent,
         child: Row(
           children: <Widget>[
             Text(
               label,
               style: TextStyle(
-                fontSize: VboxTypography.s14,
+                fontSize: VboxTypography.s12,
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                 color: fg,
               ),
             ),
             const Spacer(),
             if (selected)
-              const Icon(Icons.check_rounded, size: 18, color: playerPanelAccent),
+              const Icon(Icons.check_rounded,
+                  size: 12, color: playerPanelAccent),
           ],
         ),
       ),
