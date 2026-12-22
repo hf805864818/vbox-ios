@@ -391,7 +391,7 @@ class _PanelHost extends StatelessWidget {
         fit: StackFit.expand,
         children: <Widget>[
           mask,
-          overlay!,
+          overlay,
         ],
       ),
     );
