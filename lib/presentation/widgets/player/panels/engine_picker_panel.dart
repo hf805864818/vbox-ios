@@ -1,18 +1,20 @@
 /// 表现层：播放内核选择面板（批次 C · C-04）。
 ///
-/// 对齐 iOS 内核选择（`currentEngineButtonTitle` → `showEnginePicker`）：
-/// 列出当前端可用后端，当前项高亮；降级语义（当前后端非链首）给出提示行。
+/// 对齐 iOS `EnginePickerPanelV2`（[PlayerViewsV2.swift](../../../../../vbox/Views/PlayerViewsV2.swift#L9917)）：
+/// 紧凑小方块（iOS 100×260），无标题栏；当前内核蓝色高亮 + 勾选。
 /// 纯受控：后端列表 / 当前值 / 回调经参数注入。
 library;
 
 import 'package:flutter/material.dart';
 
 import '../../../../domain/entities/player/player.dart';
+import '../../../theme/tokens/colors.dart';
+import '../../../theme/tokens/radii.dart';
 import '../../../theme/tokens/spacing.dart';
 import '../../../theme/tokens/typography.dart';
 import 'player_panel_container.dart';
 
-/// 播放内核选择面板（含壳）。
+/// 播放内核选择面板（紧凑方块，对齐 iOS）。
 class EnginePickerPanel extends StatelessWidget {
   /// 构造。
   const EnginePickerPanel({
@@ -40,37 +42,40 @@ class EnginePickerPanel extends StatelessWidget {
     final List<PlayerBackend> list =
         backends.toSet().toList(growable: false);
     final PlayerBackend? cur = current;
-    return PlayerPanelContainer(
-      title: '播放内核',
-      onClose: onClose,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          for (final PlayerBackend b in list)
-            _EngineRow(
-              label: _title(b),
-              selected: b == cur,
-              onTap: onSelect == null ? null : () => onSelect!(b),
-            ),
-          if (cur != null && list.isNotEmpty && list.first != cur)
-            Padding(
-              padding: const EdgeInsets.only(top: VboxSpacing.sm),
-              child: Text(
-                '当前为降级后端（${_title(list.first)} 不可用）',
-                style: const TextStyle(
-                  fontSize: VboxTypography.s12,
-                  color: Colors.white54,
+    return Material(
+      color: VboxColors.playerPanelBackground,
+      borderRadius: BorderRadius.circular(VboxRadii.r10),
+      clipBehavior: Clip.antiAlias,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            for (int i = 0; i < list.length; i++) ...<Widget>[
+              _EngineRow(
+                label: list[i].displayName,
+                selected: list[i] == cur,
+                onTap: onSelect == null ? null : () => onSelect!(list[i]),
+              ),
+              if (i != list.length - 1)
+                const Divider(height: 1, color: Colors.white12),
+            ],
+            if (cur != null && list.isNotEmpty && list.first != cur)
+              Padding(
+                padding: const EdgeInsets.all(VboxSpacing.sm),
+                child: Text(
+                  '当前为降级后端（${list.first.displayName} 不可用）',
+                  style: const TextStyle(
+                    fontSize: VboxTypography.s10,
+                    color: Colors.white54,
+                  ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
-
-  /// 后端显示名（P-芯6：读后端元数据，避免本处重复文案表）。
-  static String _title(PlayerBackend b) => b.displayName;
 }
 
 /// 单行内核项。
@@ -90,25 +95,32 @@ class _EngineRow extends StatelessWidget {
     final Color fg = selected ? playerPanelAccent : Colors.white70;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
+      child: Container(
         padding: const EdgeInsets.symmetric(
           horizontal: VboxSpacing.md,
-          vertical: VboxSpacing.md,
+          vertical: 10,
         ),
+        width: double.infinity,
+        color: selected
+            ? playerPanelAccent.withValues(alpha: 0.15)
+            : Colors.transparent,
         child: Row(
           children: <Widget>[
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: VboxTypography.s14,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                color: fg,
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: VboxTypography.s12,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  color: fg,
+                ),
               ),
             ),
-            const Spacer(),
             if (selected)
-              const Icon(Icons.check_rounded, size: 18, color: playerPanelAccent),
+              const Icon(Icons.check_rounded,
+                  size: 12, color: playerPanelAccent),
           ],
         ),
       ),
