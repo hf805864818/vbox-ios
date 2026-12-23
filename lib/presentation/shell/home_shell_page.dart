@@ -103,6 +103,12 @@ class _HomeShellPageState extends State<HomeShellPage> {
       hideTabBar: welfare.tabBarHidden,
       tabBarPalette:
           VboxTabBarPalette.resolve(skin.skin, theme.brightness),
+      // 桌面端强制「手机（竖屏）」显示模式：内容收窄到手机列宽居中
+      // （Android / iOS 真机竖屏不受影响，保持铺满）。
+      portraitMaxContentWidth: uiForm.env.isDesktop &&
+              form.isPortrait
+          ? 560
+          : null,
       body: _contentFor(current),
     );
 
