@@ -1,6 +1,6 @@
 /// 豆瓣首页（批次 D · D-03）。
 ///
-/// 轮播横幅（TOP250 前若干）+ 区块横向列表（热门电影 / 剧集 / 综艺 / 动漫）。
+/// 轮播横幅（11 栏目合集随机 6~8 条 + 逐条横版剧照回填，对齐 iOS HomeView）+ 区块横向列表。
 /// 数据通路：[DoubanUseCases.homeFeed]（用例层并发拉取）。仅浏览，点击不跳转。
 ///
 /// 结构：`DoubanHomePage`（独立页 = AppBar「豆瓣」+ [DoubanHomeView]）与
@@ -85,6 +85,10 @@ class _DoubanHomeViewState extends State<DoubanHomeView> {
   Failure? _error;
   bool _loading = true;
 
+  /// 首页加载代数：每次 `_load()` 自增；`_fetchBackdropUrls` 回填时比对，
+  /// 过期批次的结果直接丢弃（对齐 iOS loadTask.cancel 防重入）。
+  int _feedGeneration = 0;
+
   /// 快捷分类弹层打开期间的高亮 type（对齐 iOS `CategoryTilesView.activeType`；
   /// 弹层关闭后清空）。
   String? _activeQuickType;
@@ -112,6 +116,8 @@ class _DoubanHomeViewState extends State<DoubanHomeView> {
   }
 
   Future<void> _load() async {
+    _feedGeneration++;
+    final int generation = _feedGeneration;
     setState(() {
       _loading = true;
       _error = null;
@@ -128,6 +134,38 @@ class _DoubanHomeViewState extends State<DoubanHomeView> {
     if (feed != null && !feed.isEmpty) {
       _cachedFeed = feed;
       _markReadyIfNeeded(feed);
+      // 对齐 iOS `fetchBackdropURLs()`：逐条拉横版海报替换 banner 竖版封面。
+      unawaited(_fetchBackdropUrls(feed, generation));
+    }
+  }
+
+  /// 逐条抓 banner 横版海报并回填（对齐 iOS `HomeView.fetchBackdropURLs`）。
+  ///
+  /// 先用竖版封面立即可见，拿到横版后逐条替换；单条失败保持竖版封面兜底，
+  /// 不影响其余条目。banner 已被新的刷新替换时丢弃过期结果（防竞态）。
+  Future<void> _fetchBackdropUrls(DoubanHomeFeed feed, int generation) async {
+    final List<DoubanSubject> snapshot = feed.banner;
+    for (int i = 0; i < snapshot.length; i++) {
+      if (generation != _feedGeneration) return; // 过期批次（已重新加载）
+      final DoubanSubject item = snapshot[i];
+      if (item.id.isEmpty) continue;
+      final Result<String?> r = await _uc.backdropUrl(item.id);
+      if (!mounted || generation != _feedGeneration) return;
+      final String? url = r.valueOrNull;
+      if (url == null || url.isEmpty) continue;
+      final DoubanHomeFeed? current = _feed;
+      if (current == null) continue;
+      final int idx =
+          current.banner.indexWhere((DoubanSubject s) => s.id == item.id);
+      if (idx < 0) continue;
+      final List<DoubanSubject> updated = List<DoubanSubject>.of(current.banner);
+      updated[idx] = updated[idx].withBackdropUrl(url);
+      final DoubanHomeFeed next = DoubanHomeFeed(
+        banner: updated,
+        sections: current.sections,
+      );
+      _cachedFeed = next;
+      setState(() => _feed = next);
     }
   }
 
@@ -254,8 +292,8 @@ class _DoubanBannerState extends State<_DoubanBanner> {
   /// 侧卡透明度（非当前页 0.5，对齐 iOS）。
   static const double _sideOpacity = 0.5;
 
-  late final List<DoubanSubject> _items =
-      widget.items.take(_maxItems).toList();
+  late List<DoubanSubject> _items =
+      widget.items.take(_maxItems).toList(growable: false);
   final PageController _controller = PageController(viewportFraction: 0.88);
   Timer? _timer;
   int _page = 0;
@@ -263,6 +301,33 @@ class _DoubanBannerState extends State<_DoubanBanner> {
   @override
   void initState() {
     super.initState();
+    if (_items.length > 1) {
+      _timer = Timer.periodic(_autoPlayInterval, (_) => _advance());
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _DoubanBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 横版海报回填 / 下拉刷新重新随机后，同步 items（保持当前页不跳）。
+    final List<DoubanSubject> next =
+        widget.items.take(_maxItems).toList(growable: false);
+    bool same = next.length == _items.length;
+    if (same) {
+      for (int i = 0; i < next.length; i++) {
+        if (!identical(next[i], _items[i])) {
+          same = false;
+          break;
+        }
+      }
+    }
+    if (same) return;
+    _items = next;
+    if (_page >= _items.length) {
+      _page = _items.isEmpty ? 0 : _items.length - 1;
+    }
+    _timer?.cancel();
+    _timer = null;
     if (_items.length > 1) {
       _timer = Timer.periodic(_autoPlayInterval, (_) => _advance());
     }
@@ -316,8 +381,10 @@ class _DoubanBannerState extends State<_DoubanBanner> {
                         child: Stack(
                           fit: StackFit.expand,
                           children: <Widget>[
+                            // 对齐 iOS `BannerCard3D.imageLayer`：
+                            // 优先横版海报 backdropUrl，未回填/失败时回退竖版封面。
                             PlatformAsyncImage(
-                              url: subject.coverUrl,
+                              url: subject.backdropUrl ?? subject.coverUrl,
                               fit: BoxFit.cover,
                             ),
                             Align(
