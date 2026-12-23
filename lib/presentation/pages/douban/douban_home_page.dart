@@ -19,11 +19,25 @@ import '../../../domain/usecases/douban_usecases.dart';
 import '../../shell/splash_gate_monitor.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../ui_mode/ui_mode.dart';
 import '../../widgets/platform_async_image.dart';
 import '../search/search_page.dart';
+import 'douban_banner_metrics.dart';
 import 'douban_category_page.dart';
 import 'douban_quick_categories.dart';
 import 'douban_widgets.dart';
+
+/// 读取可选的 [UiFormController]（部分测试宿主未提供该 Provider）。
+///
+/// `listen: true` 保持响应：设置页切换「显示模式」后大封面立即重算。
+/// 未提供时返回 null（按「非桌面」处理，保持 iOS 基线 200）。
+UiFormController? _watchForm(BuildContext context) {
+  try {
+    return Provider.of<UiFormController>(context, listen: true);
+  } catch (_) {
+    return null;
+  }
+}
 
 /// 豆瓣独立页（AppBar「豆瓣」+ [DoubanHomeView]）。
 class DoubanHomePage extends StatelessWidget {
@@ -204,10 +218,20 @@ class _DoubanHomeViewState extends State<DoubanHomeView> {
     if (feed == null || feed.isEmpty) {
       return const DoubanEmptyHint(text: '豆瓣暂无内容\n请稍后重试');
     }
+    // 桌面端判定：消费 UiFormController 的形态基底（isDesktop 由启动时
+    // resolveWithBridge 探测：桌面平台 → true；Android/iOS/TV → false）。
+    // 测试宿主未注入该 Provider 时返回 null → 按非桌面处理（基线 200）。
+    final UiFormController? form = _watchForm(context);
+    final bool isDesktop = form?.env.isDesktop ?? false;
     return ListView(
       // UI-B2：允许内容不足一屏时也能下拉（配合外层 RefreshIndicator）。
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.symmetric(vertical: VboxSpacing.md),
+      // 桌面端底部留白避开悬浮胶囊 TabBar（Android / iOS 保持原样）。
+      padding: EdgeInsets.only(
+        top: VboxSpacing.md,
+        bottom: VboxSpacing.md +
+            (isDesktop ? DoubanBannerMetrics.desktopListBottomPadding : 0),
+      ),
       children: <Widget>[
         if (feed.banner.isNotEmpty) _buildBanner(feed.banner),
         // UI-A1：快捷分类胶囊（对齐 iOS `CategoryTilesView`：banner 后、区块前）。
@@ -353,94 +377,186 @@ class _DoubanBannerState extends State<_DoubanBanner> {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return Column(
-      children: <Widget>[
-        SizedBox(
-          height: 200,
-          child: PageView.builder(
-            controller: _controller,
-            itemCount: _items.length,
-            onPageChanged: (int i) => setState(() => _page = i),
-            itemBuilder: (BuildContext context, int i) {
-              final DoubanSubject subject = _items[i];
-              final bool current = i == _page;
-              // 非当前页侧卡：缩放 + 半透明（对齐 iOS 侧卡形态）。
-              return AnimatedOpacity(
-                duration: const Duration(milliseconds: 250),
-                opacity: current ? 1 : _sideOpacity,
-                child: Transform.scale(
-                  scale: current ? 1 : _sideScale,
-                  child: Padding(
-                    padding: VboxSpacing.symmetric(
-                      horizontal: VboxSpacing.xs,
-                    ),
-                    child: GestureDetector(
-                      onTap: () => widget.onTap?.call(subject),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: <Widget>[
-                            // 对齐 iOS `BannerCard3D.imageLayer`：
-                            // 优先横版海报 backdropUrl，未回填/失败时回退竖版封面。
-                            PlatformAsyncImage(
-                              url: subject.backdropUrl ?? subject.coverUrl,
-                              fit: BoxFit.cover,
-                            ),
-                            Align(
-                              alignment: Alignment.bottomLeft,
-                              child: Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(VboxSpacing.md),
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topCenter,
-                                    end: Alignment.bottomCenter,
-                                    colors: <Color>[
-                                      Colors.transparent,
-                                      Colors.black.withValues(alpha: 0.72),
-                                    ],
+    // 仅桌面平台启用自适应大封面（Android / iOS / TV 恒 200，与 iOS 基线一致）。
+    final UiFormController? form = _watchForm(context);
+    final bool isDesktop = form?.env.isDesktop ?? false;
+    // 桌面端跟随「显示模式」：强制「手机（竖屏）」时高度上限收紧。
+    final bool portraitMode =
+        isDesktop && form?.override == UiFormOverride.portrait;
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final double width = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final double height = DoubanBannerMetrics.heightFor(
+          isDesktop: isDesktop,
+          viewportW: width,
+          portraitMode: portraitMode,
+        );
+        final double cardWidth = width * DoubanBannerMetrics.viewportFraction -
+            VboxSpacing.xs * 2;
+        final bool wide = isDesktop &&
+            cardWidth >= DoubanBannerMetrics.wideInfoBreakpoint;
+        final double radius = wide ? 16 : 12;
+        return Column(
+          children: <Widget>[
+            SizedBox(
+              height: height,
+              child: PageView.builder(
+                controller: _controller,
+                itemCount: _items.length,
+                onPageChanged: (int i) => setState(() => _page = i),
+                itemBuilder: (BuildContext context, int i) {
+                  final DoubanSubject subject = _items[i];
+                  final bool current = i == _page;
+                  // 非当前页侧卡：缩放 + 半透明（对齐 iOS 侧卡形态）。
+                  return AnimatedOpacity(
+                    duration: const Duration(milliseconds: 250),
+                    opacity: current ? 1 : _sideOpacity,
+                    child: Transform.scale(
+                      scale: current ? 1 : _sideScale,
+                      child: Padding(
+                        padding: VboxSpacing.symmetric(
+                          horizontal: VboxSpacing.xs,
+                        ),
+                        child: GestureDetector(
+                          onTap: () => widget.onTap?.call(subject),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(radius),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: <Widget>[
+                                // 对齐 iOS `BannerCard3D.imageLayer`：
+                                // 优先横版海报 backdropUrl，未回填/失败时回退竖版封面。
+                                PlatformAsyncImage(
+                                  url: subject.backdropUrl ?? subject.coverUrl,
+                                  fit: BoxFit.cover,
+                                ),
+                                Align(
+                                  alignment: Alignment.bottomLeft,
+                                  child: Container(
+                                    width: double.infinity,
+                                    padding: EdgeInsets.all(
+                                      wide ? VboxSpacing.lg : VboxSpacing.md,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: wide
+                                            ? <Color>[
+                                                Colors.transparent,
+                                                Colors.black
+                                                    .withValues(alpha: 0.35),
+                                                Colors.black
+                                                    .withValues(alpha: 0.82),
+                                              ]
+                                            : <Color>[
+                                                Colors.transparent,
+                                                Colors.black
+                                                    .withValues(alpha: 0.72),
+                                              ],
+                                        stops: wide
+                                            ? <double>[0.30, 0.66, 1.0]
+                                            : null,
+                                      ),
+                                    ),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: <Widget>[
+                                        if (wide) ..._buildMeta(subject),
+                                        Text(
+                                          subject.title,
+                                          maxLines: wide ? 1 : 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: wide
+                                                ? VboxTypography.s18
+                                                : VboxTypography.s16,
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
-                                child: Text(
-                                  subject.title,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: VboxTypography.s16,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
+                              ],
                             ),
-                          ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        const SizedBox(height: VboxSpacing.sm),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: <Widget>[
-            for (int i = 0; i < _items.length; i++)
-              Container(
-                width: 8,
-                height: 8,
-                margin: const EdgeInsets.symmetric(horizontal: 3),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: i == _page ? scheme.primary : scheme.outlineVariant,
-                ),
+                  );
+                },
               ),
+            ),
+            const SizedBox(height: VboxSpacing.sm),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                for (int i = 0; i < _items.length; i++)
+                  if (wide)
+                    Container(
+                      width: i == _page ? 16 : 4,
+                      height: 4,
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: VboxSpacing.xs,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(4),
+                        color: i == _page
+                            ? scheme.primary
+                            : scheme.outlineVariant,
+                      ),
+                    )
+                  else
+                    Container(
+                      width: 8,
+                      height: 8,
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: i == _page
+                            ? scheme.primary
+                            : scheme.outlineVariant,
+                      ),
+                    ),
+              ],
+            ),
           ],
-        ),
-      ],
+        );
+      },
     );
+  }
+
+  /// 桌面宽卡片信息行：评分 · 年份 · 类型（对齐 iOS `BannerItem` 的
+  /// `ratingValue / year / genres`；无任何字段时返回空列表不占位）。
+  List<Widget> _buildMeta(DoubanSubject subject) {
+    final List<String> parts = <String>[];
+    if (subject.rating > 0) {
+      parts.add('★ ${subject.rating.toStringAsFixed(1)}');
+    }
+    final String? year = subject.year;
+    if (year != null && year.isNotEmpty) parts.add(year);
+    if (subject.genres.isNotEmpty) {
+      parts.add(subject.genres.take(2).join(' / '));
+    }
+    if (parts.isEmpty) return const <Widget>[];
+    return <Widget>[
+      Text(
+        parts.join('  ·  '),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: VboxTypography.s13,
+          fontWeight: FontWeight.w500,
+          color: Colors.white.withValues(alpha: 0.78),
+        ),
+      ),
+      const SizedBox(height: VboxSpacing.xs),
+    ];
   }
 }
