@@ -7,14 +7,18 @@
 ///    弹层关闭后由父级清空 [activeType]（对齐 iOS `onDismiss` 清 `activeType`）。
 ///  - 单个胶囊样式对齐 iOS `CategoryTile`（L421-L457）：emoji 14pt + 标题
 ///    14pt medium，横 14 / 竖 8 内边距，胶囊形。
+///  - 横屏形态（手机横屏 / 桌面 / TV，`UiForm.isLandscape`）且内容放得下时整排
+///    居中（中轴与 banner 卡片一致）；竖屏保持左起可滚动（对齐 iOS 原行为）。
 library;
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../../domain/entities/douban/douban_models.dart';
 import '../../theme/tokens/colors.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../ui_mode/ui_mode.dart';
 
 /// 首页快捷分类胶囊行。
 class DoubanQuickCategories extends StatelessWidget {
@@ -33,26 +37,71 @@ class DoubanQuickCategories extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(
-        horizontal: VboxSpacing.lg,
-        vertical: VboxSpacing.md,
-      ),
-      child: Row(
-        children: <Widget>[
-          for (int i = 0; i < DoubanCategory.quickTiles.length; i++) ...<Widget>[
-            if (i > 0) const SizedBox(width: VboxSpacing.sm),
-            _QuickTile(
-              tile: DoubanCategory.quickTiles[i],
-              selected:
-                  activeType == DoubanCategory.quickTiles[i].category.type,
-              onTap: () => onTileTap(DoubanCategory.quickTiles[i]),
+    final List<Widget> tiles = <Widget>[
+      for (int i = 0; i < DoubanCategory.quickTiles.length; i++) ...<Widget>[
+        if (i > 0) const SizedBox(width: VboxSpacing.sm),
+        _QuickTile(
+          tile: DoubanCategory.quickTiles[i],
+          selected: activeType == DoubanCategory.quickTiles[i].category.type,
+          onTap: () => onTileTap(DoubanCategory.quickTiles[i]),
+        ),
+      ],
+    ];
+    // 方案 B 门控：仅横屏形态（`UiForm.isLandscape`：手机横屏 / 桌面 / TV /
+    // 最短边 ≥600dp 的大屏）才启用居中分支；竖屏（手机竖屏等）走原代码路径，
+    // 保持左起 16px 可横向滚动，与改动前逐像素一致。
+    final bool landscape = _isLandscapeForm(context);
+    if (!landscape) {
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(
+          horizontal: VboxSpacing.lg,
+          vertical: VboxSpacing.md,
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: tiles),
+      );
+    }
+    // 方案 A：可用宽 − 两端 padding 作为 Row 的最小宽；内容放得下时由
+    // minWidth 撑满并 mainAxisAlignment.center 居中；放不下时（窄窗口）
+    // minWidth 不生效 → 自然退回「左起可滚动」，不溢出。
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final double horizontalPadding = VboxSpacing.lg * 2;
+        final double rawMinWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth - horizontalPadding
+            : 0.0;
+        final double minWidth = rawMinWidth > 0 ? rawMinWidth : 0.0;
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(
+            horizontal: VboxSpacing.lg,
+            vertical: VboxSpacing.md,
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: minWidth),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: tiles,
             ),
-          ],
-        ],
-      ),
+          ),
+        );
+      },
     );
+  }
+
+  /// 读取可选的 [UiFormController] 判断当前是否为横屏形态；宿主未注入
+  /// Provider（部分测试）时返回 false → 走原竖屏路径（不居中）。
+  static bool _isLandscapeForm(BuildContext context) {
+    try {
+      return Provider.of<UiFormController>(context, listen: true)
+          .resolveAt(
+            size: MediaQuery.sizeOf(context),
+            orientation: MediaQuery.orientationOf(context),
+          )
+          .isLandscape;
+    } catch (_) {
+      return false;
+    }
   }
 }
 
