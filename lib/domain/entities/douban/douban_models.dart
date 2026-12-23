@@ -16,6 +16,7 @@ class DoubanSubject {
     required this.id,
     required this.title,
     this.coverUrl,
+    this.backdropUrl,
     this.rating = 0,
     this.ratingCount,
     this.year,
@@ -50,6 +51,12 @@ class DoubanSubject {
 
   /// 归一后的封面 URL（可能为 null）。
   final String? coverUrl;
+
+  /// 首页 Banner 用横版海报 URL（对齐 iOS `BannerItem.backdropURL`）。
+  ///
+  /// 列表接口不返回；由首页加载后逐条 `fetchBackdropUrl` 异步回填，
+  /// 未回填时为 null（渲染回退 [coverUrl]）。
+  final String? backdropUrl;
 
   /// 评分（缺省 0 表示无评分）。
   final double rating;
@@ -93,6 +100,7 @@ class DoubanSubject {
       id: id,
       title: title,
       coverUrl: normalized,
+      backdropUrl: backdropUrl,
       rating: rating,
       ratingCount: ratingCount,
       year: year,
@@ -100,6 +108,25 @@ class DoubanSubject {
       cardSubtitle: cardSubtitle,
       intro: intro,
       hasListCover: true,
+    );
+  }
+
+  /// 回填横版海报（对齐 iOS `BannerItem.withBackdropURL`）。
+  DoubanSubject withBackdropUrl(String? url) {
+    final String? normalized = _normalizeCover(url);
+    if (normalized == null) return this;
+    return DoubanSubject(
+      id: id,
+      title: title,
+      coverUrl: coverUrl,
+      backdropUrl: normalized,
+      rating: rating,
+      ratingCount: ratingCount,
+      year: year,
+      genres: genres,
+      cardSubtitle: cardSubtitle,
+      intro: intro,
+      hasListCover: hasListCover,
     );
   }
 
