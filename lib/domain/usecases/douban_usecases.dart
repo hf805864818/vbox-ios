@@ -1,10 +1,13 @@
 /// 领域层：豆瓣浏览用例（首页 / 榜单 / 分类浏览，并发拉取）。
 ///
 /// 对齐 iOS `DoubanService` / `DoubanChartService` / `DoubanCategoryViewModel`：
-/// - 首页聚合：banner（TOP250 前若干）+ 热门区块，**并发拉取**；
+/// - 首页聚合：11 个热门区块并发拉取；banner 从全部栏目合集里随机抽 6~8 条
+///   （对齐 iOS `HomeView.loadData`），再逐条拉横版海报替换竖版封面；
 /// - 榜单：chart `top_list` 按分类 typeId 拉取；
 /// - 分类浏览：rexxar 合集 + 客户端过滤 / 排序（对齐 iOS `applyFilters` / `applySort`）。
 library;
+
+import 'dart:math' show Random, max, min;
 
 import '../../core/errors/failures.dart';
 import '../../core/utils/result.dart';
@@ -13,11 +16,13 @@ import '../entities/douban/douban_models.dart';
 
 /// 豆瓣浏览用例。
 class DoubanUseCases {
-  /// 构造（[datasource] 便于测试注入 fake）。
-  DoubanUseCases({DoubanDatasource? datasource})
-      : _datasource = datasource ?? DoubanDatasource();
+  /// 构造（[datasource] 便于测试注入 fake；[random] 供 banner 随机选取注入）。
+  DoubanUseCases({DoubanDatasource? datasource, Random? random})
+      : _datasource = datasource ?? DoubanDatasource(),
+        _random = random ?? Random();
 
   final DoubanDatasource _datasource;
+  final Random _random;
 
   /// 分页大小。
   static const int pageSize = 20;
@@ -78,29 +83,58 @@ class DoubanUseCases {
     return _datasource.fetchCollection(collectionId, start: start, count: count);
   }
 
-  /// 首页聚合：banner（TOP250 前 10）+ 栏目区块，**并发拉取**。
+  /// 首页聚合：11 个栏目区块 + banner，**并发拉取**。
+  ///
+  /// banner 选取对齐 iOS `HomeView.loadData`（MainViews.swift L787-L803）：
+  /// 从所有已加载栏目的合集里过滤「评分 > 0」的条目，`shuffled()` 随机后取
+  /// `min(8, max(6, n))` 条（不足 6 条取全部）——**每次拉取/下拉刷新重新随机**。
   ///
   /// 对齐 iOS `fetchSafely` 语义：**单个栏目失败不影响其余栏目**（失败返回空，
   /// 不整体抛错），避免一条 collection 限流导致整页空白。
   Future<Result<DoubanHomeFeed>> homeFeed() async {
     final List<List<DoubanSubject>> results = await Future.wait(
       <Future<List<DoubanSubject>>>[
-        _safeFetch(() => _datasource.fetchCollection('movie_top250', start: 0, count: 10)),
         for (final (_, String collectionId) in _homeSections)
           _safeFetch(() => _fetchCollection(collectionId, start: 0, count: pageSize)),
       ],
     );
     final List<DoubanHomeSection> sections = <DoubanHomeSection>[
       for (int i = 0; i < _homeSections.length; i++)
-        if (results[i + 1].isNotEmpty)
+        if (results[i].isNotEmpty)
           DoubanHomeSection(
             title: _homeSections[i].$1,
-            items: results[i + 1],
+            items: results[i],
           ),
     ];
+    // Banner 随机抽取：所有已加载栏目汇总 → 评分 > 0 → 随机 6~8 条。
+    final List<DoubanSubject> pool = <DoubanSubject>[
+      for (final List<DoubanSubject> list in results)
+        for (final DoubanSubject s in list)
+          if (s.rating > 0) s,
+    ];
+    List<DoubanSubject> banner = const <DoubanSubject>[];
+    if (pool.isNotEmpty) {
+      final List<DoubanSubject> shuffled = List<DoubanSubject>.of(pool)
+        ..shuffle(_random);
+      final int bannerCount = min(8, max(6, shuffled.length));
+      banner = shuffled.take(bannerCount).toList(growable: false);
+    }
     return Success<DoubanHomeFeed>(
-      DoubanHomeFeed(banner: results.first, sections: sections),
+      DoubanHomeFeed(banner: banner, sections: sections),
     );
+  }
+
+  /// 拉取豆瓣横版海报 URL（首页 Banner 用；对齐 iOS `fetchBackdropURL`）。
+  ///
+  /// 失败 / 无合适横版图返回 null（不抛异常）。
+  Future<Result<String?>> backdropUrl(String subjectId) async {
+    if (subjectId.isEmpty) return const Success<String?>(null);
+    try {
+      final String? url = await _datasource.fetchBackdropUrl(subjectId);
+      return Success<String?>(url);
+    } catch (e) {
+      return Err<String?>(Failure.from(e));
+    }
   }
 
   /// 拉取单个 collection（供空搜索页「豆瓣榜单」栏目使用）。
