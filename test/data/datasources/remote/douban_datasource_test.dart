@@ -315,4 +315,95 @@ void main() {
       expect(DoubanDatasource.upgradeDoubanImageUrl(raw), raw);
     });
   });
+
+  group('DoubanDatasource.fetchBackdropUrl', () {
+    Map<String, Object?> photo(String url, int w, int h) => <String, Object?>{
+          'image': <String, Object?>{
+            'large': <String, Object?>{
+              'url': url,
+              'width': w,
+              'height': h,
+            },
+          },
+        };
+
+    test('选比例 1.5~3.0 中最接近 1.65 的横版图，并按 imageView2 提清', () async {
+      final List<String> paths = <String>[];
+      final MockClient mock = MockClient((http.Request request) async {
+        paths.add(request.url.toString());
+        return http.Response(
+          jsonEncode(<String, Object?>{
+            'photos': <Map<String, Object?>>[
+              // 竖版（排除）
+              photo('https://img1.doubanio.com/a.jpg', 600, 900),
+              // 太宽 3.5（排除）
+              photo('https://img1.doubanio.com/b.jpg', 2100, 600),
+              // 1.6（接近 1.65）
+              photo('https://qnmob3.doubanio.com/c.jpg?imageView2/2/q/80/w/600/h/3000/format/jpg', 600, 375),
+              // 2.2
+              photo('https://img1.doubanio.com/d.jpg', 1100, 500),
+            ],
+          }),
+          200,
+          headers: <String, String>{'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+
+      final DoubanDatasource ds =
+          DoubanDatasource(client: HttpClient(inner: mock));
+      final String? url = await ds.fetchBackdropUrl('1292052');
+
+      expect(paths.single,
+          contains('/rexxar/api/v2/movie/1292052/photos?type=R&count=50'));
+      expect(
+        url,
+        'https://qnmob3.doubanio.com/c.jpg?imageView2/2/q/85/w/2000/h/3000/format/jpg',
+      );
+    });
+
+    test('type=R 无合适横版图 → 回退 type=S', () async {
+      final List<String> types = <String>[];
+      final MockClient mock = MockClient((http.Request request) async {
+        final String type = request.url.queryParameters['type'] ?? '';
+        types.add(type);
+        if (type == 'R') {
+          return http.Response(
+            jsonEncode(<String, Object?>{
+              'photos': <Map<String, Object?>>[
+                photo('https://img1.doubanio.com/only_portrait.jpg', 600, 900),
+              ],
+            }),
+            200,
+            headers: <String, String>{'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        return http.Response(
+          jsonEncode(<String, Object?>{
+            'photos': <Map<String, Object?>>[
+              photo('https://img9.doubanio.com/still.jpg', 1650, 1000),
+            ],
+          }),
+          200,
+          headers: <String, String>{'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+
+      final DoubanDatasource ds =
+          DoubanDatasource(client: HttpClient(inner: mock));
+      final String? url = await ds.fetchBackdropUrl('1292052');
+
+      expect(types, <String>['R', 'S']);
+      expect(url, 'https://img9.doubanio.com/still.jpg');
+    });
+
+    test('请求失败 / 空 id → null（不抛异常）', () async {
+      final MockClient mock = MockClient((http.Request request) async =>
+          http.Response('err', 500));
+      final DoubanDatasource ds =
+          DoubanDatasource(client: HttpClient(inner: mock));
+      expect(await ds.fetchBackdropUrl('1'), isNull);
+      expect(await ds.fetchBackdropUrl(''), isNull);
+    });
+  });
+
 }
