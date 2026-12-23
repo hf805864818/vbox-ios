@@ -29,6 +29,7 @@ class AdaptiveScaffold extends StatelessWidget {
     this.tabBarPalette,
     this.hideTabBar = false,
     this.maxContentWidth = 1680,
+    this.portraitMaxContentWidth,
     this.backgroundColor,
   });
 
@@ -62,12 +63,27 @@ class AdaptiveScaffold extends StatelessWidget {
   /// 内容区最大宽度（横屏居中约束）。
   final double maxContentWidth;
 
+  /// 竖屏形态下的内容最大宽度（null → 竖屏不额外约束，铺满）。
+  ///
+  /// 仅桌面端强制「显示模式 → 手机（竖屏）」时由调用方传入（560）：
+  /// 把桌面内容收窄成手机列宽，大封面等版式才真正呈手机形态。
+  final double? portraitMaxContentWidth;
+
   /// 底色（缺省取主题）。
   final Color? backgroundColor;
 
   /// 内容区：横屏居中 + 最大宽度约束；竖屏铺满。
   Widget _content(BuildContext context) {
-    if (!form.isLandscape) return body;
+    if (!form.isLandscape) {
+      final double? portraitMax = portraitMaxContentWidth;
+      if (portraitMax == null) return body;
+      return Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: portraitMax),
+          child: body,
+        ),
+      );
+    }
     return Center(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxContentWidth),
