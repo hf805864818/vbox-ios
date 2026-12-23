@@ -7,7 +7,6 @@ import 'package:provider/provider.dart';
 import 'package:vbox/domain/entities/douban/douban_models.dart';
 import 'package:vbox/presentation/pages/douban/douban_quick_categories.dart';
 import 'package:vbox/presentation/theme/theme.dart';
-import 'package:vbox/presentation/theme/tokens/spacing.dart';
 import 'package:vbox/presentation/ui_mode/ui_mode_resolver.dart';
 
 /// 胶囊行宿主。
