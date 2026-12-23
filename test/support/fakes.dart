@@ -522,6 +522,9 @@ class InMemoryDoubanDatasource extends DoubanDatasource {
   Future<String?> fetchTVDetailCoverUrl(String id) async => null;
 
   @override
+  Future<String?> fetchBackdropUrl(String subjectId) async => null;
+
+  @override
   Future<List<DoubanChartSubject>> fetchChartRanking(
     DoubanChartCategory category, {
     int start = 0,
