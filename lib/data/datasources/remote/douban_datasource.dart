@@ -271,6 +271,55 @@ class DoubanDatasource {
     return null;
   }
 
+  /// 拉取豆瓣横版海报（用于首页 Banner 大图；对齐 iOS `fetchBackdropURL`）。
+  ///
+  /// 优先 `type=R`（海报）→ `type=S`（剧照，最后回退）：请求
+  /// `/movie/{id}/photos?type={R|S}&count=50`，在宽高比 1.5~3.0 的横版图中
+  /// 选取最接近 Banner 比例 1.65 的一张，并经 `upgradeDoubanImageUrl` 提清。
+  /// 失败 / 无合适横版图返回 null（不抛异常，对齐 iOS 静默降级）。
+  Future<String?> fetchBackdropUrl(String subjectId) async {
+    if (subjectId.isEmpty) return null;
+    const double targetRatio = 1.65;
+    const double minRatio = 1.5;
+    const double maxRatio = 3.0;
+    for (final String photoType in <String>['R', 'S']) {
+      try {
+        final Uri uri = Uri.parse(
+          '$baseURL/movie/$subjectId/photos?type=$photoType&count=50',
+        );
+        final HttpClientResponse res =
+            await _client.get(uri, headers: _rexxarHeaders);
+        if (!res.isOk) continue;
+        final Map<String, Object?>? json = JsonUtils.tryDecodeMap(res.text);
+        if (json == null) continue;
+        String? bestUrl;
+        double bestDiff = double.infinity;
+        for (final Map<String, Object?> photo
+            in JsonUtils.asMapList(json['photos'])) {
+          final Map<String, Object?> large = JsonUtils.pickMap(
+              JsonUtils.pickMap(photo, 'image'), 'large');
+          final String? raw = JsonUtils.pickString(large, 'url');
+          final int? w = JsonUtils.asInt(large['width']);
+          final int? h = JsonUtils.asInt(large['height']);
+          if (raw == null || raw.isEmpty || w == null || h == null || h <= 0) {
+            continue;
+          }
+          final double ratio = w / h;
+          if (ratio < minRatio || ratio > maxRatio) continue;
+          final double diff = (ratio - targetRatio).abs();
+          if (diff < bestDiff) {
+            bestDiff = diff;
+            bestUrl = upgradeDoubanImageUrl(raw);
+          }
+        }
+        if (bestUrl != null) return bestUrl;
+      } catch (_) {
+        // 单个类型请求失败 → 试下一个类型（对齐 iOS for 循环内 try?）。
+      }
+    }
+    return null;
+  }
+
   /// 拉取分类排行榜（chart `top_list`，返回 JSON 数组）。
   Future<List<DoubanChartSubject>> fetchChartRanking(
     DoubanChartCategory category, {
