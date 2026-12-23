@@ -66,7 +66,7 @@ class DoubanQuickCategories extends StatelessWidget {
     // minWidth 不生效 → 自然退回「左起可滚动」，不溢出。
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        final double horizontalPadding = VboxSpacing.lg * 2;
+        const double horizontalPadding = VboxSpacing.lg * 2;
         final double rawMinWidth = constraints.hasBoundedWidth
             ? constraints.maxWidth - horizontalPadding
             : 0.0;
