@@ -36,6 +36,7 @@ import '../../theme/tokens/typography.dart';
 import '../../widgets/platform_async_image.dart';
 import 'welfare_comic_reader_page.dart';
 import 'welfare_video_bridge_page.dart';
+import '../../widgets/input/input.dart';
 
 /// 福利 Spider 引擎执行页（`welfare_spider` + JS/Python 脚本平台）。
 ///
@@ -939,8 +940,11 @@ class WelfareVideoCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final String bottomLabel = _bottomLabel;
-    return GestureDetector(
+    return FocusableTap(
       onTap: onTap,
+      borderRadius: BorderRadius.circular(VboxRadii.r10),
+      semanticLabel: video.vodName,
+      scaleOnFocus: TvFocusStyle.scaleLarge,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
