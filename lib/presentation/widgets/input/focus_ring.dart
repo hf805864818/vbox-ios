@@ -1,4 +1,4 @@
-﻿/// 输入适配 · 焦点环（批次 A · A-09）。
+/// 输入适配 · 焦点环（批次 A · A-09）。
 ///
 /// 规格：`docs/UI对齐基准_v1.0.md` #08（TV 焦点态：**主色描边 + 放大 + 阴影**）与
 /// `docs/Flutter_TV遥控全量覆盖与输入修复开发方案_v1.1.md` §三·五。
@@ -93,9 +93,16 @@ class _FocusRingState extends State<FocusRing> {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     // 遥控模态才显示焦点环（§3.4：D-pad 反馈层）。
-    final bool remote = context.select<UiFormController, bool>(
-      (UiFormController c) => c.modality == InputModality.remote,
-    );
+    // 宿主未注入 UiFormController（独立组件测试/局部预览）时退化为 touch 语义，
+    // 与 RemoteScrollable / RemoteTextField 的兜底一致，避免 ProviderNotFoundException。
+    bool remote;
+    try {
+      remote = context.select<UiFormController, bool>(
+        (UiFormController c) => c.modality == InputModality.remote,
+      );
+    } catch (_) {
+      remote = false;
+    }
     final bool show = remote && widget.enabled && _focused;
 
     final Widget visual = AnimatedScale(
