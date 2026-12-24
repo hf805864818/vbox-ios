@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../input/input.dart';
 
 /// 宫格单项。
 class VboxQuickGridItem {
@@ -53,7 +54,9 @@ class VboxQuickGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return GridView.builder(
+    return RemoteScrollable(
+      axis: Axis.vertical,
+      child: GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       padding: EdgeInsets.zero,
@@ -64,7 +67,9 @@ class VboxQuickGrid extends StatelessWidget {
       ),
       itemBuilder: (BuildContext context, int index) {
         final VboxQuickGridItem item = items[index];
-        return InkWell(
+        return FocusRing(
+          radius: VboxRadii.button,
+          child: InkWell(
           onTap: item.onTap,
           borderRadius: VboxRadii.button,
           child: Column(
@@ -83,8 +88,10 @@ class VboxQuickGrid extends StatelessWidget {
               ),
             ],
           ),
+          ),
         );
       },
+      ),
     );
   }
 }
