@@ -359,6 +359,8 @@ class _WelfareHomePageState extends State<WelfareHomePage>
     if (count < 2) return;
     VboxHaptics.selection();
     _movePlatform(_category, index, (index + 1) % count, fallback);
+    // 即时落盘（防止切 Tab/退出未点「完成」丢失遥控排序）。
+    unawaited(_saveOrder());
   }
 
   // ─────────────── 边缘自动滚动（对齐 iOS `handleEdgeProximity`） ───────────────
