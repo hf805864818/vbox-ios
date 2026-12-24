@@ -51,10 +51,11 @@ class TenFootScaler extends StatelessWidget {
 
     final MediaQueryData mq = MediaQuery.of(context);
     final double base = mq.textScaler.scale(1.0);
+    // 叠加系统缩放后总倍率仍不超过 maxScale（避免 1.3×1.35=1.755 溢出）。
+    final double total = (base * factor.clamp(minScale, maxScale))
+        .clamp(1.0, maxScale);
     return MediaQuery(
-      data: mq.copyWith(
-        textScaler: TextScaler.linear(base * factor.clamp(minScale, maxScale)),
-      ),
+      data: mq.copyWith(textScaler: TextScaler.linear(total)),
       child: child,
     );
   }
