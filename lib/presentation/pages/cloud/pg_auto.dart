@@ -135,7 +135,9 @@ class _PgAutoPageState extends State<PgAutoPage> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : ListView(
+          : RemoteScrollable(
+              axis: Axis.vertical,
+              child: ListView(
               padding: const EdgeInsets.all(VboxSpacing.lg),
               children: <Widget>[
                 _switchCard(),
@@ -149,6 +151,7 @@ class _PgAutoPageState extends State<PgAutoPage> {
                 _saveButton(scheme),
                 const SizedBox(height: VboxSpacing.lg),
               ],
+            ),
             ),
     );
   }
@@ -290,7 +293,9 @@ class _PgAutoPageState extends State<PgAutoPage> {
 
   /// 保存按钮（对齐 iOS「保存参数」+「PG 播放参数已更新」）。
   Widget _saveButton(ColorScheme scheme) {
-    return Material(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r10),
+      child: Material(
       color: scheme.primary,
       borderRadius: BorderRadius.circular(VboxRadii.r10),
       child: InkWell(
@@ -310,6 +315,7 @@ class _PgAutoPageState extends State<PgAutoPage> {
             ),
           ),
         ),
+      ),
       ),
     );
   }
@@ -447,7 +453,9 @@ class _PgAutoPageState extends State<PgAutoPage> {
     required VoidCallback onTap,
   }) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return Material(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      child: Material(
       color: scheme.surface.withValues(alpha: 0.9),
       borderRadius: BorderRadius.circular(VboxRadii.r8),
       child: InkWell(
@@ -462,6 +470,7 @@ class _PgAutoPageState extends State<PgAutoPage> {
             color: enabled ? scheme.onSurface : scheme.onSurfaceVariant,
           ),
         ),
+      ),
       ),
     );
   }
