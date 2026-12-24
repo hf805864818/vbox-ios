@@ -305,7 +305,7 @@ class _RemoteTextFieldState extends State<RemoteTextField> {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool remote = _remote;
     final bool showHint = remote && _focused;
-    final double radius = VboxRadii.r8;
+    const double radius = VboxRadii.r8;
 
     final InputDecoration deco = widget.decoration ??
         InputDecoration(
