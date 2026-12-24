@@ -24,6 +24,7 @@ import '../../../platform/player/pan_player.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import '../cloud/files.dart';
 import '../player/player_page.dart';
 
@@ -159,12 +160,13 @@ class _PushPlayDetailPageState extends State<PushPlayDetailPage> {
         ),
         centerTitle: true,
       ),
-      body: ListView(
-        padding: const EdgeInsets.only(
-          top: VboxSpacing.xl,
-          bottom: VboxSpacing.xxl,
-        ),
-        children: <Widget>[
+      body: RemoteScrollable(
+        child: ListView(
+          padding: const EdgeInsets.only(
+            top: VboxSpacing.xl,
+            bottom: VboxSpacing.xxl,
+          ),
+          children: <Widget>[
           _cover(scheme),
           const SizedBox(height: VboxSpacing.lg),
           Padding(
@@ -218,7 +220,8 @@ class _PushPlayDetailPageState extends State<PushPlayDetailPage> {
             _episodeGrid(scheme, episodes)
           else
             _singlePlayButton(scheme),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -286,15 +289,19 @@ class _PushPlayDetailPageState extends State<PushPlayDetailPage> {
             itemBuilder: (BuildContext context, int index) {
               final PushPlayEpisode ep = episodes[index];
               final bool selected = _selected?.url == ep.url;
-              return Material(
-                color: selected
-                    ? scheme.primary
-                    : scheme.onSurface.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(VboxRadii.r8),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => _playEpisode(ep),
-                  child: Center(
+              return FocusRing(
+                radius: BorderRadius.circular(VboxRadii.r8),
+                strokeWidth: TvFocusStyle.strokeSmall,
+                scaleOnFocus: 1.0,
+                child: Material(
+                  color: selected
+                      ? scheme.primary
+                      : scheme.onSurface.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(VboxRadii.r8),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => _playEpisode(ep),
+                    child: Center(
                     child: Padding(
                       padding: VboxSpacing.symmetric(horizontal: VboxSpacing.xs),
                       child: Text(
@@ -307,6 +314,7 @@ class _PushPlayDetailPageState extends State<PushPlayDetailPage> {
                           color: selected ? Colors.white : scheme.onSurface,
                         ),
                       ),
+                    ),
                     ),
                   ),
                 ),
