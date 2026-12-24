@@ -202,9 +202,9 @@ void main() {
       ));
       await tester.pump();
       expect(controller.offset, 0);
-      // 首项焦点往下：焦点会先移动到下一项（框架处理），直到最后一项才滚动。
-      // 用键盘 end 或直接大量按 ↓ 验证 offset 增加。
-      for (int i = 0; i < 8; i++) {
+      // 首项焦点往下：焦点先逐项移动（测试视口 600px 高、每项 60px → 可见 10 项），
+      // 移到最后可见项后按 ↓ 由 RemoteScrollable 兜底滚动。按 16 次足够触发。
+      for (int i = 0; i < 16; i++) {
         await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
         await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
         await tester.pump(const Duration(milliseconds: 20));
