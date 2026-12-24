@@ -62,6 +62,7 @@ import '../../../platform/download/download.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/platform_async_image.dart';
 import '../player/player_page.dart';
 import 'short_drama_page.dart' show ShortDramaSource, ShortDramaCard;
@@ -555,12 +556,15 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
       appBar: AppBar(title: const Text('短剧详情')),
       body: Stack(
         children: <Widget>[
-          SingleChildScrollView(
-            // 对齐 iOS `.padding(.bottom, 40)` + VStack(spacing: 16)。
-            padding: const EdgeInsets.only(bottom: 40),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: _withSpacing(sections, 16),
+          RemoteScrollable(
+            axis: Axis.vertical,
+            child: SingleChildScrollView(
+              // 对齐 iOS `.padding(.bottom, 40)` + VStack(spacing: 16)。
+              padding: const EdgeInsets.only(bottom: 40),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: _withSpacing(sections, 16),
+              ),
             ),
           ),
           if (_loading)
@@ -745,52 +749,60 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
         // 独立滚动区域（对齐 iOS `ScrollView(.vertical).frame(maxHeight: 200)`）。
         ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 200),
-          child: GridView.builder(
-            shrinkWrap: true,
-            padding: const EdgeInsets.fromLTRB(
-                VboxSpacing.lg, 0, VboxSpacing.lg, VboxSpacing.xs),
-            // 近似对齐 iOS `GridItem(.adaptive(minimum: 70, maximum: 90), spacing: 10)`。
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 90,
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 70 / 36,
-            ),
-            itemCount: _episodes.length,
-            itemBuilder: (BuildContext context, int index) {
-              final PlaybackEpisode ep = _episodes[index];
-              final bool selected = index == _selectedIndex;
-              return Center(
-                child: SizedBox(
-                  width: 70,
-                  height: 36,
-                  child: Material(
-                    // 选中=强调色填充+白字；未选=灰 0.12 底（对齐 iOS L184-185）。
-                    color: selected
-                        ? accent
-                        : Colors.grey.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(VboxRadii.r8),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      // 点击即选中并立即全屏播放（对齐 iOS L163-180）。
-                      onTap: () => _playEpisode(index),
-                      child: Center(
-                        child: Text(
-                          ep.name.isEmpty ? '第${index + 1}集' : ep.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: VboxTypography.s13,
-                            fontWeight: FontWeight.w500,
-                            color: selected ? Colors.white : scheme.onSurface,
+          child: RemoteScrollable(
+            axis: Axis.vertical,
+            child: GridView.builder(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(
+                  VboxSpacing.lg, 0, VboxSpacing.lg, VboxSpacing.xs),
+              // 近似对齐 iOS `GridItem(.adaptive(minimum: 70, maximum: 90), spacing: 10)`。
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 90,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 70 / 36,
+              ),
+              itemCount: _episodes.length,
+              itemBuilder: (BuildContext context, int index) {
+                final PlaybackEpisode ep = _episodes[index];
+                final bool selected = index == _selectedIndex;
+                return Center(
+                  child: SizedBox(
+                    width: 70,
+                    height: 36,
+                    child: FocusRing(
+                      radius: BorderRadius.circular(VboxRadii.r8),
+                      child: Material(
+                        // 选中=强调色填充+白字；未选=灰 0.12 底（对齐 iOS L184-185）。
+                        color: selected
+                            ? accent
+                            : Colors.grey.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(VboxRadii.r8),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          // 点击即选中并立即全屏播放（对齐 iOS L163-180）。
+                          onTap: () => _playEpisode(index),
+                          child: Center(
+                            child: Text(
+                              ep.name.isEmpty ? '第${index + 1}集' : ep.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: VboxTypography.s13,
+                                fontWeight: FontWeight.w500,
+                                color: selected
+                                    ? Colors.white
+                                    : scheme.onSurface,
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ],
@@ -839,30 +851,33 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
               ),
               const Spacer(),
               if (_recommendItems.isNotEmpty)
-                InkWell(
-                  borderRadius: BorderRadius.circular(VboxRadii.r4),
-                  onTap: _shuffleRecommend,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: VboxSpacing.xs,
-                      vertical: VboxSpacing.xs,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Text(
-                          '换一批',
-                          style: TextStyle(
-                            fontSize: VboxTypography.s12,
+                FocusRing(
+                  radius: BorderRadius.circular(VboxRadii.r4),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(VboxRadii.r4),
+                    onTap: _shuffleRecommend,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: VboxSpacing.xs,
+                        vertical: VboxSpacing.xs,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(
+                            '换一批',
+                            style: TextStyle(
+                              fontSize: VboxTypography.s12,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right,
+                            size: VboxTypography.s14,
                             color: scheme.onSurfaceVariant,
                           ),
-                        ),
-                        Icon(
-                          Icons.chevron_right,
-                          size: VboxTypography.s14,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -891,24 +906,27 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
         final double cellH = cellW * 1.5 + 44;
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: padH),
-          child: GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            padding: EdgeInsets.zero,
-            itemCount: _recommendItems.length,
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-              mainAxisSpacing: VboxSpacing.lg,
-              crossAxisSpacing: colGap,
-              mainAxisExtent: cellH,
+          child: RemoteScrollable(
+            axis: Axis.vertical,
+            child: GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: EdgeInsets.zero,
+              itemCount: _recommendItems.length,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 3,
+                mainAxisSpacing: VboxSpacing.lg,
+                crossAxisSpacing: colGap,
+                mainAxisExtent: cellH,
+              ),
+              itemBuilder: (BuildContext context, int index) {
+                final VodItem vod = _recommendItems[index];
+                return ShortDramaCard(
+                  vod: vod,
+                  onTap: () => _openRecommendDetail(vod),
+                );
+              },
             ),
-            itemBuilder: (BuildContext context, int index) {
-              final VodItem vod = _recommendItems[index];
-              return ShortDramaCard(
-                vod: vod,
-                onTap: () => _openRecommendDetail(vod),
-              );
-            },
           ),
         );
       },
@@ -926,41 +944,44 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
         final double cellH = cellW * 1.5 + 44;
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: padH),
-          child: GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            padding: EdgeInsets.zero,
-            itemCount: ShortDramaRecommend.batchSize,
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-              mainAxisSpacing: VboxSpacing.lg,
-              crossAxisSpacing: colGap,
-              mainAxisExtent: cellH,
-            ),
-            itemBuilder: (BuildContext context, int index) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Expanded(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: scheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(VboxRadii.r8),
+          child: RemoteScrollable(
+            axis: Axis.vertical,
+            child: GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: EdgeInsets.zero,
+              itemCount: ShortDramaRecommend.batchSize,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 3,
+                mainAxisSpacing: VboxSpacing.lg,
+                crossAxisSpacing: colGap,
+                mainAxisExtent: cellH,
+              ),
+              itemBuilder: (BuildContext context, int index) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Expanded(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: scheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(VboxRadii.r8),
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: VboxSpacing.xs),
-                  Container(
-                    width: 80,
-                    height: 12,
-                    decoration: BoxDecoration(
-                      color: scheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(VboxRadii.r4),
+                    const SizedBox(height: VboxSpacing.xs),
+                    Container(
+                      width: 80,
+                      height: 12,
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(VboxRadii.r4),
+                      ),
                     ),
-                  ),
-                ],
-              );
-            },
+                  ],
+                );
+              },
+            ),
           ),
         );
       },
@@ -1003,28 +1024,31 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
     required Color background,
     required VoidCallback onTap,
   }) {
-    return Material(
-      color: background,
-      borderRadius: BorderRadius.circular(VboxRadii.r12),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: <Widget>[
-              Icon(icon, size: VboxTypography.s16, color: Colors.white),
-              const SizedBox(width: VboxSpacing.sm),
-              Text(
-                label,
-                style: const TextStyle(
-                  fontSize: VboxTypography.s16,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r12),
+      child: Material(
+        color: background,
+        borderRadius: BorderRadius.circular(VboxRadii.r12),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                Icon(icon, size: VboxTypography.s16, color: Colors.white),
+                const SizedBox(width: VboxSpacing.sm),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: VboxTypography.s16,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1113,56 +1137,65 @@ class _DownloadSheetState extends State<_DownloadSheet> {
             const SizedBox(height: 12),
             // 4 列多选宫格（对齐 iOS L481-483 / L510-532）。
             Expanded(
-              child: GridView.builder(
-                padding: const EdgeInsets.fromLTRB(
-                    VboxSpacing.lg, 0, VboxSpacing.lg, 80),
-                gridDelegate:
-                    const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 4,
-                  mainAxisSpacing: VboxSpacing.sm,
-                  crossAxisSpacing: VboxSpacing.sm,
-                  childAspectRatio: 60 / 36,
-                ),
-                itemCount: count,
-                itemBuilder: (BuildContext context, int index) {
-                  final PlaybackEpisode ep = widget.episodes[index];
-                  final bool checked = _selected.contains(index);
-                  return Center(
-                    child: SizedBox(
-                      width: 60,
-                      height: 36,
-                      child: Material(
-                        color: checked
-                            ? accent
-                            : Colors.grey.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(VboxRadii.r8),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: () => setState(() {
-                            if (checked) {
-                              _selected.remove(index);
-                            } else {
-                              _selected.add(index);
-                            }
-                          }),
-                          child: Center(
-                            child: Text(
-                              ep.name.isEmpty ? '第${index + 1}集' : ep.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: VboxTypography.s13,
-                                fontWeight: FontWeight.w500,
-                                color:
-                                    checked ? Colors.white : scheme.onSurface,
+              child: RemoteScrollable(
+                axis: Axis.vertical,
+                child: GridView.builder(
+                  padding: const EdgeInsets.fromLTRB(
+                      VboxSpacing.lg, 0, VboxSpacing.lg, 80),
+                  gridDelegate:
+                      const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 4,
+                    mainAxisSpacing: VboxSpacing.sm,
+                    crossAxisSpacing: VboxSpacing.sm,
+                    childAspectRatio: 60 / 36,
+                  ),
+                  itemCount: count,
+                  itemBuilder: (BuildContext context, int index) {
+                    final PlaybackEpisode ep = widget.episodes[index];
+                    final bool checked = _selected.contains(index);
+                    return Center(
+                      child: SizedBox(
+                        width: 60,
+                        height: 36,
+                        child: FocusRing(
+                          radius: BorderRadius.circular(VboxRadii.r8),
+                          child: Material(
+                            color: checked
+                                ? accent
+                                : Colors.grey.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(VboxRadii.r8),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: () => setState(() {
+                                if (checked) {
+                                  _selected.remove(index);
+                                } else {
+                                  _selected.add(index);
+                                }
+                              }),
+                              child: Center(
+                                child: Text(
+                                  ep.name.isEmpty
+                                      ? '第${index + 1}集'
+                                      : ep.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: VboxTypography.s13,
+                                    fontWeight: FontWeight.w500,
+                                    color: checked
+                                        ? Colors.white
+                                        : scheme.onSurface,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
             ),
             // 底部确认按钮（对齐 iOS L534-554：`.background(.bar)` 底栏）。
@@ -1170,26 +1203,30 @@ class _DownloadSheetState extends State<_DownloadSheet> {
               padding: const EdgeInsets.symmetric(
                   horizontal: VboxSpacing.lg, vertical: VboxSpacing.sm),
               color: scheme.surfaceContainerHighest,
-              child: Material(
-                color: _selected.isEmpty ? Colors.grey : accent,
-                borderRadius: BorderRadius.circular(VboxRadii.r12),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: _selected.isEmpty
-                      ? null
-                      : () {
-                          final List<int> sorted = _selected.toList()..sort();
-                          Navigator.of(context).pop(sorted);
-                        },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    child: Center(
-                      child: Text(
-                        '下载选中(${_selected.length})',
-                        style: const TextStyle(
-                          fontSize: VboxTypography.s16,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
+              child: FocusRing(
+                radius: BorderRadius.circular(VboxRadii.r12),
+                child: Material(
+                  color: _selected.isEmpty ? Colors.grey : accent,
+                  borderRadius: BorderRadius.circular(VboxRadii.r12),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: _selected.isEmpty
+                        ? null
+                        : () {
+                            final List<int> sorted = _selected.toList()
+                              ..sort();
+                            Navigator.of(context).pop(sorted);
+                          },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      child: Center(
+                        child: Text(
+                          '下载选中(${_selected.length})',
+                          style: const TextStyle(
+                            fontSize: VboxTypography.s16,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
                     ),
