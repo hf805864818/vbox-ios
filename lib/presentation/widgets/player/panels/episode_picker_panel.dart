@@ -12,6 +12,7 @@ import '../../../../domain/entities/playback/playback_detail.dart';
 import '../../../theme/tokens/colors.dart';
 import '../../../theme/tokens/spacing.dart';
 import '../../../theme/tokens/typography.dart';
+import '../../input/input.dart';
 import '../../vbox/vbox_episode_chip.dart';
 import 'player_panel_container.dart';
 
@@ -55,16 +56,21 @@ class EpisodePickerPanel extends StatelessWidget {
             : 4;
         final List<Widget> cells = <Widget>[
           for (int i = 0; i < n; i++)
-            VboxEpisodeChip(
-              label: episodes[i].name.isEmpty
-                  ? '${i + 1}'
-                  : episodes[i].name,
-              selected: i == currentIndex,
-              onTap: onSelect == null ? null : () => onSelect!(i),
+            maybePanelFocusRing(
+              context,
+              VboxEpisodeChip(
+                label: episodes[i].name.isEmpty
+                    ? '${i + 1}'
+                    : episodes[i].name,
+                selected: i == currentIndex,
+                onTap: onSelect == null ? null : () => onSelect!(i),
+              ),
             ),
         ];
         return SingleChildScrollView(
-          child: GridView.count(
+          child: RemoteScrollable(
+            axis: Axis.vertical,
+            child: GridView.count(
             crossAxisCount: cols,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
@@ -72,6 +78,7 @@ class EpisodePickerPanel extends StatelessWidget {
             crossAxisSpacing: VboxSpacing.sm,
             childAspectRatio: 2.6,
             children: cells,
+            ),
           ),
         );
       },
