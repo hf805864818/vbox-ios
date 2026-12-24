@@ -232,7 +232,7 @@ struct VodItem: Codable, Identifiable {
     var id: String { vodId }
     let vodId: String
     let vodName: String
-    let vodPic: String
+    var vodPic: String
     var vodRemarks: String?
     let vodYear: String?
     let vodArea: String?
