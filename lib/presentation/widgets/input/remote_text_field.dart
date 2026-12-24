@@ -271,7 +271,7 @@ class _RemoteTextFieldState extends State<RemoteTextField> {
   String get _hintText {
     final String? custom = widget.actionHint;
     if (custom != null) return custom;
-    switch (widget.textInputAction) {
+    switch (widget.textInputAction ?? TextInputAction.done) {
       case TextInputAction.search:
         return '搜索';
       case TextInputAction.next:
@@ -324,6 +324,11 @@ class _RemoteTextFieldState extends State<RemoteTextField> {
               ),
         );
 
+    // touch/桌面路径：完全等价原生 TextField（不做任何 decoration 改写）。
+    final InputDecoration effectiveDeco = widget.maxLength != null
+        ? deco.copyWith(counterText: '')
+        : deco;
+
     final Widget field = TextField(
       controller: widget.controller,
       focusNode: _node,
@@ -339,16 +344,14 @@ class _RemoteTextFieldState extends State<RemoteTextField> {
       readOnly: widget.readOnly,
       autocorrect: widget.autocorrect,
       enableSuggestions: widget.enableSuggestions,
-      style: widget.style ??
-          TextStyle(
-            fontSize: VboxTypography.s14,
-            color: scheme.onSurface,
-          ),
+      // 不注入默认 style：未传时沿用 TextField 主题默认（与原 TestField 完全一致，
+      // 保证 golden 像素不变）。
+      style: widget.style,
       textAlign: widget.textAlign,
       onChanged: widget.onChanged,
       onSubmitted: _handleSubmitted,
       onTap: widget.onTap,
-      decoration: deco.copyWith(counterText: ''),
+      decoration: effectiveDeco,
     );
 
     if (!remote) return field;
