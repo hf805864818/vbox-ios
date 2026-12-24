@@ -16,6 +16,7 @@ import '../../widgets/platform_async_image.dart';
 import '../player/player_page.dart';
 import 'one_platform_controller.dart';
 import 'one_platform_widgets.dart';
+import '../../theme/tokens/radii.dart';
 
 /// One 平台播放回调（url → 打开并播放）。
 typedef OnePlayHandler = Future<void> Function(String url);
@@ -237,7 +238,7 @@ class _OnePlatformVideoDetailPageState
       aspectRatio: 16 / 9,
       child: FocusableTap(
         onTap: _play,
-        borderRadius: BorderRadius.circular(VboxRadii.card),
+        borderRadius: VboxRadii.card,
         semanticLabel: '播放',
         scaleOnFocus: 1.03,
         child: Stack(
