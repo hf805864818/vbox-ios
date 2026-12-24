@@ -27,6 +27,7 @@ import '../../theme/tokens/colors.dart';
 import '../../theme/tokens/typography.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
+import '../../widgets/input/input.dart';
 
 // ── 筛选器类型（对齐 iOS SiteStatusFilter 9 项）───────────────────
 
@@ -250,7 +251,9 @@ class _SiteDiagnosticsPageState extends State<SiteDiagnosticsPage> {
       ),
       body: ListenableBuilder(
         listenable: _manager,
-        builder: (BuildContext context, Widget? _) => ListView(
+        builder: (BuildContext context, Widget? _) => RemoteScrollable(
+          axis: Axis.vertical,
+          child: ListView(
           padding: const EdgeInsets.symmetric(
             horizontal: VboxSpacing.lg,
             vertical: VboxSpacing.lg,
@@ -279,6 +282,7 @@ class _SiteDiagnosticsPageState extends State<SiteDiagnosticsPage> {
             else
               _ResultList(results: _filtered),
           ],
+        ),
         ),
       ),
     );
@@ -495,7 +499,9 @@ class _FilterChips extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
-    return SingleChildScrollView(
+    return RemoteScrollable(
+      axis: Axis.horizontal,
+      child: SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
         children: <Widget>[
@@ -532,6 +538,7 @@ class _FilterChips extends StatelessWidget {
               ),
             ),
         ],
+      ),
       ),
     );
   }
@@ -668,7 +675,9 @@ class _ResultTile extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: VboxSpacing.xs),
-      child: Material(
+      child: FocusRing(
+        radius: VboxRadii.card,
+        child: Material(
         color: (isDark
                 ? VboxColors.secondarySystemGroupedBackgroundDark
                 : VboxColors.secondarySystemGroupedBackgroundLight)
@@ -780,6 +789,7 @@ class _ResultTile extends StatelessWidget {
                 child: _ErrorDetail(result: result),
               ),
           ],
+        ),
         ),
       ),
     );
