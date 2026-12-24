@@ -11,6 +11,7 @@ import '../../../theme/tokens/colors.dart';
 import '../../../theme/tokens/radii.dart';
 import '../../../theme/tokens/spacing.dart';
 import '../../../theme/tokens/typography.dart';
+import '../../input/input.dart';
 import 'player_panel_container.dart';
 
 /// 清晰度面板（紧凑竖条，对齐 iOS）。
@@ -42,19 +43,23 @@ class QualityPickerPanel extends StatelessWidget {
       color: VboxColors.playerPanelBackground,
       borderRadius: BorderRadius.circular(VboxRadii.r10),
       clipBehavior: Clip.antiAlias,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          for (int i = 0; i < qualities.length; i++) ...<Widget>[
-            _QualityRow(
-              label: qualities[i],
-              selected: i == selectedIndex,
-              onTap: onSelect == null ? null : () => onSelect!(i),
-            ),
-            if (i != qualities.length - 1)
-              const Divider(height: 1, color: Colors.white12),
+      child: RemoteScrollable(
+        axis: Axis.vertical,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            for (int i = 0; i < qualities.length; i++) ...<Widget>[
+              _QualityRow(
+                label: qualities[i],
+                selected: i == selectedIndex,
+                autofocus: i == 0 && onSelect != null,
+                onTap: onSelect == null ? null : () => onSelect!(i),
+              ),
+              if (i != qualities.length - 1)
+                const Divider(height: 1, color: Colors.white12),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -66,17 +71,20 @@ class _QualityRow extends StatelessWidget {
     required this.label,
     required this.selected,
     this.onTap,
+    this.autofocus = false,
   });
 
   final String label;
   final bool selected;
   final VoidCallback? onTap;
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
     final Color fg = selected ? playerPanelAccent : Colors.white70;
-    return InkWell(
+    final Widget row = InkWell(
       onTap: onTap,
+      autofocus: autofocus,
       child: Container(
         padding: const EdgeInsets.symmetric(
           horizontal: VboxSpacing.md,
@@ -103,5 +111,6 @@ class _QualityRow extends StatelessWidget {
         ),
       ),
     );
+    return maybePanelFocusRing(context, row);
   }
 }
