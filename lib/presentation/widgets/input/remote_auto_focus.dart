@@ -68,9 +68,8 @@ class _RemoteAutoFocusState extends State<RemoteAutoFocus> {
     if (!mounted || !_remote) return;
     final FocusNode? p = FocusManager.instance.primaryFocus;
     if (p != null && p is! FocusScopeNode) return;
-    final FocusScopeNode? scope = p is FocusScopeNode
-        ? p
-        : FocusManager.instance.rootScope;
+    final FocusScopeNode scope =
+        p is FocusScopeNode ? p : FocusManager.instance.rootScope;
     if (scope == null) return;
     for (final FocusNode n in scope.traversalDescendants) {
       if (identical(n, scope)) continue;
