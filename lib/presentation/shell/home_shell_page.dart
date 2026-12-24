@@ -117,14 +117,13 @@ class _HomeShellPageState extends State<HomeShellPage> {
     //   · 触摸 / 鼠标键盘 → 无额外包裹（hover / 快捷键由页面按需用 input/ 层）
     // P0-2：RemoteScope（ReadingOrder + 全局键位）+ 十英尺缩放；
     // 初始焦点不再挂在空 Focus 上，而是由各页面首个可交互元素 autofocus 声明。
+    // P0 修复：RemoteScope / TenFootScaler 已提升到 MaterialApp.builder
+    //（app.dart，覆盖所有 push 路由与弹层）；这里只保留首页自己的
+    // ReadingOrder 遍历组（remote 模态）。
     final Widget base = uiForm.modality == InputModality.remote
-        ? TenFootScaler(
-            child: RemoteScope(
-              child: FocusTraversalGroup(
-                policy: ReadingOrderTraversalPolicy(),
-                child: shell,
-              ),
-            ),
+        ? FocusTraversalGroup(
+            policy: ReadingOrderTraversalPolicy(),
+            child: shell,
           )
         : shell;
 
