@@ -34,6 +34,7 @@ import '../../theme/tokens/colors.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../input/input.dart';
 import '../vbox/vbox_toast.dart';
 
 /// SF Symbol → Material 图标（由 [DownloadCapsuleMessage.icon] 名字段映射）。
@@ -367,10 +368,6 @@ class _FloatingVideoDownloadButtonState
               width: _size,
               height: _size,
               child: GestureDetector(
-                onTap: () {
-                  if (!_hasMoved) widget.onTap();
-                  _hasMoved = false;
-                },
                 onPanUpdate: (DragUpdateDetails details) {
                   setState(() {
                     _offset += details.delta;
@@ -389,11 +386,20 @@ class _FloatingVideoDownloadButtonState
                     _offset = Offset(snapLeft - base.dx, clampedY - base.dy);
                   });
                 },
-                child: _FloatingBubble(
-                  size: _size,
-                  hasActive: hasActive,
-                  overallProgress: overall,
-                  activeCount: active.length,
+                // 遥控：OK/Enter 触发点击打开弹窗；拖动仍由外层手势识别（保留吸附逻辑）。
+                child: FocusableTap(
+                  onTap: () {
+                    if (!_hasMoved) widget.onTap();
+                    _hasMoved = false;
+                  },
+                  borderRadius: BorderRadius.circular(VboxRadii.capsule),
+                  semanticLabel: '下载管理',
+                  child: _FloatingBubble(
+                    size: _size,
+                    hasActive: hasActive,
+                    overallProgress: overall,
+                    activeCount: active.length,
+                  ),
                 ),
               ),
             ),
@@ -559,10 +565,16 @@ class DownloadManagementPopup extends StatelessWidget {
                     ),
                   ),
                   const Spacer(),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: Icon(Icons.cancel, size: 22, color: scheme.outline),
-                    tooltip: '关闭',
+                  FocusRing(
+                    radius: BorderRadius.circular(VboxRadii.r20),
+                    strokeWidth: TvFocusStyle.strokeSmall,
+                    scaleOnFocus: 1.0,
+                    child: IconButton(
+                      autofocus: true,
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: Icon(Icons.cancel, size: 22, color: scheme.outline),
+                      tooltip: '关闭',
+                    ),
                   ),
                 ],
               ),
@@ -571,11 +583,13 @@ class DownloadManagementPopup extends StatelessWidget {
             Expanded(
               child: records.isEmpty
                   ? const _EmptyDownloads()
-                  : ListView(
-                      padding: const EdgeInsets.only(bottom: VboxSpacing.xl),
-                      children: <Widget>[
-                        ..._sections(manager, records, scheme),
-                      ],
+                  : RemoteScrollable(
+                      child: ListView(
+                        padding: const EdgeInsets.only(bottom: VboxSpacing.xl),
+                        children: <Widget>[
+                          ..._sections(manager, records, scheme),
+                        ],
+                      ),
                     ),
             ),
             // 底部操作栏
@@ -749,36 +763,51 @@ class _BottomActionBar extends StatelessWidget {
           ),
           child: Row(
             children: <Widget>[
-              TextButton(
-                onPressed: hasRecords ? onClearCompleted : null,
-                child: const Text(
+              FocusRing(
+                radius: BorderRadius.circular(VboxRadii.r8),
+                strokeWidth: TvFocusStyle.strokeSmall,
+                scaleOnFocus: 1.0,
+                child: TextButton(
+                  onPressed: hasRecords ? onClearCompleted : null,
+                  child: const Text(
                   '清空已完成',
                   style: TextStyle(
                     fontSize: VboxTypography.s13,
                     color: Colors.red,
                   ),
+                  ),
                 ),
               ),
               const Spacer(),
-              TextButton.icon(
-                onPressed: onHideFloating,
-                icon: const Icon(Icons.close, size: 12),
-                label: const Text(
+              FocusRing(
+                radius: BorderRadius.circular(VboxRadii.r8),
+                strokeWidth: TvFocusStyle.strokeSmall,
+                scaleOnFocus: 1.0,
+                child: TextButton.icon(
+                  onPressed: onHideFloating,
+                  icon: const Icon(Icons.close, size: 12),
+                  label: const Text(
                   '关闭悬浮',
                   style: TextStyle(
                     fontSize: VboxTypography.s13,
                     color: Colors.grey,
                   ),
+                  ),
                 ),
               ),
               const Spacer(),
-              TextButton(
-                onPressed: hasRecords ? onClearAll : null,
-                child: const Text(
+              FocusRing(
+                radius: BorderRadius.circular(VboxRadii.r8),
+                strokeWidth: TvFocusStyle.strokeSmall,
+                scaleOnFocus: 1.0,
+                child: TextButton(
+                  onPressed: hasRecords ? onClearAll : null,
+                  child: const Text(
                   '清空全部',
                   style: TextStyle(
                     fontSize: VboxTypography.s13,
                     color: Colors.red,
+                  ),
                   ),
                 ),
               ),
