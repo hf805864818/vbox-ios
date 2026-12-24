@@ -35,7 +35,7 @@ class HardwareInputDetector extends StatefulWidget {
 
   /// 判定为遥控的硬件按键集合（方向键 + DPAD 中心 + 手柄 A；不含 enter，
   /// 避免软键盘作业时误判）。
-  static const Set<LogicalKeyboardKey> remoteKeys = <LogicalKeyboardKey>{
+  static final Set<LogicalKeyboardKey> remoteKeys = <LogicalKeyboardKey>{
     LogicalKeyboardKey.arrowUp,
     LogicalKeyboardKey.arrowDown,
     LogicalKeyboardKey.arrowLeft,
