@@ -51,9 +51,14 @@ class _HoverAffordanceState extends State<HoverAffordance> {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    final bool mouse = context.select<UiFormController, bool>(
-      (UiFormController c) => c.modality == InputModality.mouseKeyboard,
-    );
+    bool mouse;
+    try {
+      mouse = context.select<UiFormController, bool>(
+        (UiFormController c) => c.modality == InputModality.mouseKeyboard,
+      );
+    } catch (_) {
+      mouse = false;
+    }
     final bool show = mouse && _hovered;
 
     return MouseRegion(
