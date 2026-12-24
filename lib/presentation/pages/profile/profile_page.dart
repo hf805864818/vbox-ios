@@ -1,4 +1,4 @@
-/// 「个人中心（我的）」页面（批次 A8 + I-01 + I-02）。
+﻿/// 「个人中心（我的）」页面（批次 A8 + I-01 + I-02）。
 ///
 /// 唯一真相源：iOS `ProfileView.swift`
 ///   · L106-L244（`body`：ZStack 顶栏 + 三段内容 + 各 sheet）；
@@ -48,6 +48,7 @@ import '../push/push_play_page.dart';
 import '../settings/settings_page.dart';
 import 'feedback_sheet.dart';
 import 'welfare_sheet.dart';
+import '../../widgets/input/input.dart';
 
 /// 「个人中心（我的）」页。
 class ProfilePage extends StatelessWidget {
@@ -144,15 +145,19 @@ class ProfilePage extends StatelessWidget {
   ) {
     return Column(
       children: <Widget>[
-        GestureDetector(
+        FocusableTap(
           onTap: () => _changeAvatar(context, session),
+          borderRadius: BorderRadius.circular(VboxRadii.capsule),
+          semanticLabel: '更换头像',
           child: _avatar(scheme, session),
         ),
         const SizedBox(height: VboxSpacing.md),
-        GestureDetector(
+        FocusableTap(
           onTap: session.isLoggedIn
               ? () => _openRename(context, session)
               : null,
+          borderRadius: BorderRadius.circular(VboxRadii.r8),
+          semanticLabel: '修改用户名',
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
@@ -288,7 +293,7 @@ class ProfilePage extends StatelessWidget {
           ),
         ),
         const Spacer(),
-        GestureDetector(
+        FocusableTap(
           // W-福3：进入完整观看记录页（对齐 iOS `showWatchHistory` → `WatchHistoryView`）。
           onTap: () {
             Navigator.of(context).push(
@@ -727,8 +732,11 @@ class _WatchHistorySectionState extends State<_WatchHistorySection>
   }
 
   Widget _poster(ColorScheme scheme, HistoryItem item) {
-    return GestureDetector(
+    return FocusableTap(
       onTap: () => _handleTap(item),
+      borderRadius: BorderRadius.circular(VboxRadii.button),
+      semanticLabel: item.name,
+      scaleOnFocus: TvFocusStyle.scaleLarge,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
