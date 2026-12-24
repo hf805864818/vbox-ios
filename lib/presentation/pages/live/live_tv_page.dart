@@ -614,16 +614,22 @@ class _SourceSheetState extends State<_SourceSheet> {
                 Flexible(
                     child: _sourceList(context, scheme, sources, currentId)),
                 const Divider(height: 1),
-                ListTile(
-                  leading: Icon(Icons.add_circle_outline,
-                      color: Colors.orange.shade600),
-                  title: const Text('添加自定义源'),
-                  onTap: _showAddDialog,
+                FocusRing(
+                  radius: BorderRadius.circular(VboxRadii.r8),
+                  child: ListTile(
+                    leading: Icon(Icons.add_circle_outline,
+                        color: Colors.orange.shade600),
+                    title: const Text('添加自定义源'),
+                    onTap: _showAddDialog,
+                  ),
                 ),
-                ListTile(
-                  leading: Icon(Icons.folder_open, color: scheme.primary),
-                  title: const Text('导入本地直播文件'),
-                  onTap: _importLocal,
+                FocusRing(
+                  radius: BorderRadius.circular(VboxRadii.r8),
+                  child: ListTile(
+                    leading: Icon(Icons.folder_open, color: scheme.primary),
+                    title: const Text('导入本地直播文件'),
+                    onTap: _importLocal,
+                  ),
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
@@ -764,11 +770,17 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
         ],
       ),
       actions: <Widget>[
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
+        FocusRing(
+          radius: BorderRadius.circular(VboxRadii.r8),
+          child: TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
         ),
-        TextButton(onPressed: _submit, child: const Text('添加')),
+        FocusRing(
+          radius: BorderRadius.circular(VboxRadii.r8),
+          child: TextButton(onPressed: _submit, child: const Text('添加')),
+        ),
       ],
     );
   }
