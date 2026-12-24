@@ -27,7 +27,6 @@ import 'douban_category_page.dart';
 import 'douban_quick_categories.dart';
 import 'douban_widgets.dart';
 import '../../widgets/input/input.dart';
-import '../../widgets/input/remote_scrollable.dart';
 
 /// 读取可选的 [UiFormController]（部分测试宿主未提供该 Provider）。
 ///
