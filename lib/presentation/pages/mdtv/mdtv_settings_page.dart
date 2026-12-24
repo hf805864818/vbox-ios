@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
 import 'mdtv_controller.dart';
+import '../../widgets/input/input.dart';
 
 /// 麻豆平台设置页。
 class MdtvSettingsPage extends StatefulWidget {
@@ -259,10 +260,12 @@ class _MdtvDomainSettingsPageState extends State<MdtvDomainSettingsPage> {
           ),
           Padding(
             padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
-            child: TextField(
+            child: RemoteTextField(
               controller: _custom,
               keyboardType: TextInputType.url,
               autocorrect: false,
+              textInputAction: TextInputAction.done,
+              hintText: '自定义域名',
               decoration: const InputDecoration(
                 hintText: '自定义域名',
                 helperText: '输入完整域名，如 https://api.example.com',
