@@ -19,6 +19,7 @@ import '../../../platform/player/player_controller.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/player/video_surface.dart';
 import 'epg_sheet.dart';
 
@@ -255,8 +256,10 @@ class _LivePlayerSheetState extends State<LivePlayerSheet> {
         child: AspectRatio(
           // 对齐 iOS：16:9 小窗（黑底 + 画面层 + 状态层叠加）。
           aspectRatio: 16 / 9,
-          child: GestureDetector(
+          child: FocusableTap(
             onTap: _toggleControls,
+            borderRadius: BorderRadius.circular(VboxRadii.r12),
+            semanticLabel: '显示或隐藏控制条',
             child: Stack(
               fit: StackFit.expand,
               children: <Widget>[
@@ -285,9 +288,13 @@ class _LivePlayerSheetState extends State<LivePlayerSheet> {
           Positioned(
             top: 2,
             left: 2,
-            child: IconButton(
-              tooltip: '回看',
-              onPressed: () {
+            child: FocusRing(
+              radius: BorderRadius.circular(VboxRadii.r20),
+              strokeWidth: TvFocusStyle.strokeSmall,
+              scaleOnFocus: 1.0,
+              child: IconButton(
+                tooltip: '回看',
+                onPressed: () {
                 _resetHideTimer();
                 showModalBottomSheet<void>(
                   context: context,
@@ -301,34 +308,45 @@ class _LivePlayerSheetState extends State<LivePlayerSheet> {
                   ),
                 );
               },
-              icon: const Icon(
+                icon: const Icon(
                 Icons.history_rounded,
                 color: Colors.white,
                 size: 20,
+                ),
               ),
             ),
           ),
           Positioned(
             top: 2,
             right: 2,
-            child: IconButton(
-              tooltip: '全屏',
-              onPressed: _openFullScreen,
-              icon: const Icon(
+            child: FocusRing(
+              radius: BorderRadius.circular(VboxRadii.r20),
+              strokeWidth: TvFocusStyle.strokeSmall,
+              scaleOnFocus: 1.0,
+              child: IconButton(
+                tooltip: '全屏',
+                onPressed: _openFullScreen,
+                icon: const Icon(
                 Icons.arrow_outward,
                 color: Colors.white,
                 size: 20,
+                ),
               ),
             ),
           ),
           Center(
-            child: IconButton(
-              tooltip: _playing ? '暂停' : '播放',
-              onPressed: _togglePlay,
-              iconSize: 40,
-              icon: Icon(
+            child: FocusRing(
+              radius: BorderRadius.circular(VboxRadii.capsule),
+              strokeWidth: TvFocusStyle.strokeSmall,
+              scaleOnFocus: 1.0,
+              child: IconButton(
+                tooltip: _playing ? '暂停' : '播放',
+                onPressed: _togglePlay,
+                iconSize: 40,
+                icon: Icon(
                 _playing ? Icons.pause : Icons.play_arrow,
                 color: Colors.white,
+                ),
               ),
             ),
           ),
@@ -386,22 +404,24 @@ class _LivePlayerSheetState extends State<LivePlayerSheet> {
 
   Widget _routeList(ColorScheme scheme) {
     if (_routes.isEmpty) return const SizedBox.shrink();
-    return ListView.separated(
-      padding: VboxSpacing.symmetric(
-          horizontal: VboxSpacing.lg, vertical: VboxSpacing.sm),
-      itemCount: _routes.length,
-      separatorBuilder: (BuildContext context, int index) =>
-          const SizedBox(height: VboxSpacing.sm),
-      itemBuilder: (BuildContext context, int index) {
-        final bool active = index == _current;
-        return _RouteItem(
-          index: index,
-          url: _routes[index],
-          active: active,
-          scheme: scheme,
-          onTap: () => _play(index),
-        );
-      },
+    return RemoteScrollable(
+      child: ListView.separated(
+        padding: VboxSpacing.symmetric(
+            horizontal: VboxSpacing.lg, vertical: VboxSpacing.sm),
+        itemCount: _routes.length,
+        separatorBuilder: (BuildContext context, int index) =>
+            const SizedBox(height: VboxSpacing.sm),
+        itemBuilder: (BuildContext context, int index) {
+          final bool active = index == _current;
+          return _RouteItem(
+            index: index,
+            url: _routes[index],
+            active: active,
+            scheme: scheme,
+            onTap: () => _play(index),
+          );
+        },
+      ),
     );
   }
 }
@@ -434,9 +454,11 @@ class _RouteItem extends StatelessWidget {
         ),
       ),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
+      child: FocusRing(
+        radius: BorderRadius.circular(VboxRadii.r12),
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
           padding: const EdgeInsets.all(VboxSpacing.sm),
           child: Row(
             children: <Widget>[
@@ -485,6 +507,7 @@ class _RouteItem extends StatelessWidget {
               ),
             ],
           ),
+          ),
         ),
       ),
     );
@@ -525,13 +548,18 @@ class _LiveFullScreen extends StatelessWidget {
           SafeArea(
             child: Align(
               alignment: Alignment.topRight,
-              child: IconButton(
-                tooltip: '退出全屏',
-                onPressed: () => Navigator.of(context).maybePop(),
-                icon: const Icon(
+              child: FocusRing(
+                radius: BorderRadius.circular(VboxRadii.r20),
+                strokeWidth: TvFocusStyle.strokeSmall,
+                scaleOnFocus: 1.0,
+                child: IconButton(
+                  tooltip: '退出全屏',
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: const Icon(
                   Icons.fullscreen_exit,
                   color: Colors.white,
                   size: 28,
+                  ),
                 ),
               ),
             ),
