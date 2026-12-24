@@ -107,15 +107,18 @@ class _SourcePickerPageState extends State<SourcePickerPage> {
                       ),
                     ),
                   )
-                : ListView(
-                    children: <Widget>[
-                      for (final MapEntry<String, List<SiteConfig>> group
-                          in groups.entries) ...<Widget>[
-                        _buildGroupHeader(context, group.key, group.value),
-                        for (final SiteConfig site in group.value)
-                          _buildRow(context, site),
+                : RemoteScrollable(
+                    axis: Axis.vertical,
+                    child: ListView(
+                      children: <Widget>[
+                        for (final MapEntry<String, List<SiteConfig>> group
+                            in groups.entries) ...<Widget>[
+                          _buildGroupHeader(context, group.key, group.value),
+                          for (final SiteConfig site in group.value)
+                            _buildRow(context, site),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
           ),
         ],
@@ -153,13 +156,18 @@ class _SourcePickerPageState extends State<SourcePickerPage> {
               ),
             ),
             if (_keyword.isNotEmpty)
-              GestureDetector(
+              FocusableTap(
                 onTap: () {
                   _search.clear();
                   setState(() => _keyword = '');
                 },
-                child: Icon(Icons.cancel,
-                    size: 18, color: scheme.onSurfaceVariant),
+                borderRadius: BorderRadius.circular(VboxRadii.r4),
+                semanticLabel: '清空搜索',
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(Icons.cancel,
+                      size: 18, color: scheme.onSurfaceVariant),
+                ),
               ),
           ],
         ),
@@ -206,9 +214,11 @@ class _SourcePickerPageState extends State<SourcePickerPage> {
     final (Color categoryColor, IconData categoryIcon) =
         _categoryVisual(site.categoryLabel);
 
-    return InkWell(
-      onTap: () => Navigator.of(context).pop(site.key),
-      child: Padding(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      child: InkWell(
+        onTap: () => Navigator.of(context).pop(site.key),
+        child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Row(
           children: <Widget>[
@@ -257,6 +267,7 @@ class _SourcePickerPageState extends State<SourcePickerPage> {
             if (selected) Icon(Icons.check, size: 16, color: scheme.primary),
           ],
         ),
+      ),
       ),
     );
   }
