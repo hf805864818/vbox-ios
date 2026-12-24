@@ -633,6 +633,17 @@ class ShortDramaCard extends StatelessWidget {
   final VodItem vod;
   final VoidCallback? onTap;
 
+  /// 静态封面占位（无封面 / 加载失败）：底 + 影片图标，不带动画。
+  Widget _posterPlaceholder(ColorScheme scheme) => Container(
+        color: scheme.surfaceContainerHighest,
+        alignment: Alignment.center,
+        child: Icon(
+          Icons.movie_outlined,
+          size: VboxTypography.s24,
+          color: Colors.white.withValues(alpha: 0.40),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
@@ -650,21 +661,28 @@ class ShortDramaCard extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: <Widget>[
-                  PlatformAsyncImage(
-                    url: vod.vodPic,
-                    fit: BoxFit.cover,
-                    // UI-B3 骨架屏动效：静态占位 → 渐变扫光（保留影片图标，见 golden 像素契约）。
-                    placeholder: ShimmerBox(
-                      color: scheme.surfaceContainerHighest,
-                      child: Center(
-                        child: Icon(
-                          Icons.movie_outlined,
-                          size: VboxTypography.s24,
-                          color: Colors.white.withValues(alpha: 0.40),
+                  if (vod.vodPic.trim().isEmpty)
+                    _posterPlaceholder(scheme)
+                  else
+                    PlatformAsyncImage(
+                      url: vod.vodPic,
+                      fit: BoxFit.cover,
+                      // UI-B3 骨架屏动效：静态占位 → 渐变扫光（保留影片图标，见 golden 像素契约）。
+                      placeholder: ShimmerBox(
+                        color: scheme.surfaceContainerHighest,
+                        child: Center(
+                          child: Icon(
+                            Icons.movie_outlined,
+                            size: VboxTypography.s24,
+                            color: Colors.white.withValues(alpha: 0.40),
+                          ),
                         ),
                       ),
+                      // 加载失败（404 / 防盗链 / 图床挂）→ 静态占位，避免一直扫光转圈。
+                      errorBuilder: (BuildContext context, Object error,
+                              StackTrace? stackTrace) =>
+                          _posterPlaceholder(scheme),
                     ),
-                  ),
                   // 集数角标（对齐 iOS bottomTrailing：黑底 60%、圆角 4、
                   // 内边距 6/2、外边距 4、字号 10 semibold、剥「xx · 」前缀）。
                   if (remarks.isNotEmpty)
