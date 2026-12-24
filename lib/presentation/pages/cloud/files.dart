@@ -27,6 +27,7 @@ import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
 import '../../widgets/vbox/vbox.dart';
+import '../../widgets/input/input.dart';
 import '../player/player_page.dart';
 import 'cloud_drive_widgets.dart';
 import 'files_controller.dart';
@@ -250,9 +251,11 @@ class _CloudDriveFilesPageState extends State<CloudDriveFilesPage> {
       body: ListenableBuilder(
         listenable: _controller,
         builder: (BuildContext context, Widget? _) {
-          return ListView(
-            padding: const EdgeInsets.all(VboxSpacing.lg),
-            children: <Widget>[
+          return RemoteScrollable(
+            axis: Axis.vertical,
+            child: ListView(
+              padding: const EdgeInsets.all(VboxSpacing.lg),
+              children: <Widget>[
               _breadcrumb(scheme),
               const SizedBox(height: VboxSpacing.md),
               _entrySection(scheme),
@@ -261,7 +264,8 @@ class _CloudDriveFilesPageState extends State<CloudDriveFilesPage> {
                 const SizedBox(height: VboxSpacing.lg),
                 _cleanupCard(scheme),
               ],
-            ],
+              ],
+            ),
           );
         },
       ),
@@ -318,7 +322,9 @@ class _CloudDriveFilesPageState extends State<CloudDriveFilesPage> {
 
   /// 文件 / 文件夹行。
   Widget _entryRow(ColorScheme scheme, CloudDriveFileEntry entry) {
-    return Material(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      child: Material(
       color: scheme.surfaceContainerHighest,
       borderRadius: BorderRadius.circular(VboxRadii.r10),
       child: InkWell(
@@ -380,6 +386,7 @@ class _CloudDriveFilesPageState extends State<CloudDriveFilesPage> {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -456,7 +463,9 @@ class _CloudDriveFilesPageState extends State<CloudDriveFilesPage> {
                 ? scheme.primary
                 : scheme.onSurface.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(VboxRadii.r8),
-            child: InkWell(
+            child: FocusRing(
+              radius: BorderRadius.circular(VboxRadii.r8),
+              child: InkWell(
               key: const ValueKey<String>('cloud_cleanup_now'),
               onTap: enabled ? _onCleanup : null,
               borderRadius: BorderRadius.circular(VboxRadii.r8),
@@ -474,6 +483,7 @@ class _CloudDriveFilesPageState extends State<CloudDriveFilesPage> {
                         enabled ? scheme.onPrimary : scheme.onSurfaceVariant,
                   ),
                 ),
+              ),
               ),
             ),
           ),
