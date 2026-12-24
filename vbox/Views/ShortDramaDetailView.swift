@@ -577,19 +577,26 @@ struct ShortDramaDetailView: View {
         recommendLoading = true
         let typeName = currentTypeName ?? cur.categoryName
         Task {
-            var raw: [VodItem] = []
-            // 主源：同源同分类 1 页
-            raw.append(contentsOf: await dramaService.fetchDramasForRecommend(source: cur, page: 1))
-            // 跨源：其余短剧源（最多 2 个不同站点）各拉 1 页补齐候选池
+            // 并发拉取：主源 + 跨源（最多 2 个不同站点）同时请求，与 Flutter 同口径。
+            var targets: [ShortDramaSource] = [cur]
             var seenSites: Set<String> = [cur.api]
-            var others = 0
             for s in orderedDramaSources() {
-                if others >= 2 { break }
+                if targets.count >= 3 { break }
                 if s.id == cur.id { continue }
                 if seenSites.contains(s.api) { continue }
                 seenSites.insert(s.api)
-                others += 1
-                raw.append(contentsOf: await dramaService.fetchDramasForRecommend(source: s, page: 1))
+                targets.append(s)
+            }
+            var raw: [VodItem] = []
+            await withTaskGroup(of: [VodItem].self) { group in
+                for s in targets {
+                    group.addTask {
+                        await dramaService.fetchDramasForRecommend(source: s, page: 1)
+                    }
+                }
+                for await items in group {
+                    raw.append(contentsOf: items)
+                }
             }
             // 候选无类型名 → 回填来源分类名（保证同类/跨源匹配有依据）
             let typed = raw.map { v -> VodItem in
