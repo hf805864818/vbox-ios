@@ -199,39 +199,42 @@ class _CloudDriveAuthCenterPageState extends State<CloudDriveAuthCenterPage> {
             return const Center(child: CircularProgressIndicator());
           }
           final List<CloudDriveAccount> accounts = _controller.accounts;
-          return ListView(
-            padding: const EdgeInsets.all(VboxSpacing.lg),
-            children: <Widget>[
-              VboxNodeStatusBanner(status: _controller.nodeStatus),
-              for (final CloudDriveAccount account in accounts) ...<Widget>[
+          return RemoteScrollable(
+            axis: Axis.vertical,
+            child: ListView(
+              padding: const EdgeInsets.all(VboxSpacing.lg),
+              children: <Widget>[
+                VboxNodeStatusBanner(status: _controller.nodeStatus),
+                for (final CloudDriveAccount account in accounts) ...<Widget>[
                 const SizedBox(height: VboxSpacing.lg),
                 VboxDriveAccountCard(
                   account: account,
                   onTest: () => _controller.testCredential(account.type),
                   onAction: (String action) => _handleAction(account, action),
                 ),
-              ],
-              const SizedBox(height: VboxSpacing.lg),
-              // Emby 媒体服务器配置卡（批次 C，对齐 iOS `embyAccountCard`：
-              // 位于网盘账号卡之后、手动 Token 兜底卡之前）。
-              EmbyAccountCard(client: widget.embyClient),
-              const SizedBox(height: VboxSpacing.lg),
-              // 底部「复制粘贴 Token 兜底」卡片（对齐 iOS `manualTokenFallbackCard`）。
-              ManualTokenFallbackCard(
-                tokens: _controller.savedTokens,
-                onSave: _saveManualToken,
-                onRemove: _removeManualToken,
-                onFetchWeb: _openWebFallbackForToken,
-              ),
-              const SizedBox(height: VboxSpacing.lg),
-              Text(
-                '播放前不会强制检测授权状态；解析失败且像授权失效时才反向标记。手动粘贴入口继续保留为高级兜底。',
-                style: TextStyle(
-                  fontSize: VboxTypography.s12,
-                  color: scheme.onSurfaceVariant,
+                ],
+                const SizedBox(height: VboxSpacing.lg),
+                // Emby 媒体服务器配置卡（批次 C，对齐 iOS `embyAccountCard`：
+                // 位于网盘账号卡之后、手动 Token 兜底卡之前）。
+                EmbyAccountCard(client: widget.embyClient),
+                const SizedBox(height: VboxSpacing.lg),
+                // 底部「复制粘贴 Token 兜底」卡片（对齐 iOS `manualTokenFallbackCard`）。
+                ManualTokenFallbackCard(
+                  tokens: _controller.savedTokens,
+                  onSave: _saveManualToken,
+                  onRemove: _removeManualToken,
+                  onFetchWeb: _openWebFallbackForToken,
                 ),
-              ),
-            ],
+                const SizedBox(height: VboxSpacing.lg),
+                Text(
+                  '播放前不会强制检测授权状态；解析失败且像授权失效时才反向标记。手动粘贴入口继续保留为高级兜底。',
+                  style: TextStyle(
+                    fontSize: VboxTypography.s12,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
           );
         },
       ),
