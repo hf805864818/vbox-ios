@@ -25,6 +25,7 @@ import '../../../data/datasources/local/source_governance_store.dart';
 import '../../../data/models/zhanyuan.dart';
 import '../../../domain/usecases/source_governance_usecases.dart';
 import '../../theme/theme.dart';
+import '../../widgets/input/input.dart';
 
 /// 站源管理页。
 class ZhanyuanSiteManagePage extends StatefulWidget {
@@ -111,24 +112,27 @@ class _ZhanyuanSiteManagePageState extends State<ZhanyuanSiteManagePage> {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.symmetric(vertical: VboxSpacing.lg),
-        children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: VboxSpacing.lg),
-            child: TextField(
-              controller: _search,
-              autocorrect: false,
-              enableSuggestions: false,
-              style: const TextStyle(fontSize: VboxTypography.s14),
-              decoration: const InputDecoration(
+      body: RemoteScrollable(
+        axis: Axis.vertical,
+        child: ListView(
+          padding: const EdgeInsets.symmetric(vertical: VboxSpacing.lg),
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: VboxSpacing.lg),
+              child: RemoteTextField(
+                controller: _search,
                 hintText: '搜索站点',
-                isDense: true,
-                border: OutlineInputBorder(borderRadius: VboxRadii.button),
+                textInputAction: TextInputAction.search,
+                style: const TextStyle(fontSize: VboxTypography.s14),
+                decoration: const InputDecoration(
+                  hintText: '搜索站点',
+                  isDense: true,
+                  border: OutlineInputBorder(borderRadius: VboxRadii.button),
+                ),
+                onChanged: (String value) =>
+                    setState(() => _keyword = value.trim()),
               ),
-              onChanged: (String value) => setState(() => _keyword = value.trim()),
             ),
-          ),
           const SizedBox(height: VboxSpacing.lg),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: VboxSpacing.lg),
@@ -142,8 +146,9 @@ class _ZhanyuanSiteManagePageState extends State<ZhanyuanSiteManagePage> {
             ),
           ),
           const SizedBox(height: VboxSpacing.sm),
-          if (filtered.isEmpty) _buildEmpty(context) else _buildRows(filtered),
-        ],
+            if (filtered.isEmpty) _buildEmpty(context) else _buildRows(filtered),
+          ],
+        ),
       ),
     );
   }
