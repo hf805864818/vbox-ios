@@ -13,10 +13,13 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../ui_mode/ui_mode.dart';
+import '../input/input.dart';
 
 /// 不可重试错误的特征子串（对齐 iOS `ErrorView.isRetryable` 的 4 个判据）。
 const List<String> kNonRetryableErrorMarkers = <String>[
@@ -229,6 +232,8 @@ class _ErrorScaffold extends StatelessWidget {
                       label: '重试',
                       color: Colors.blue,
                       onTap: onRetry,
+                      // remote 下首个可聚焦项：重试按钮自动获得焦点。
+                      autofocus: _isRemoteMode(context),
                     ),
                   if (onBack != null)
                     _ErrorActionButton(
@@ -295,17 +300,23 @@ class _ErrorActionButton extends StatelessWidget {
     required this.label,
     required this.color,
     this.onTap,
+    this.autofocus = false,
   });
 
   final String label;
   final Color color;
   final VoidCallback? onTap;
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    // FocusableTap：触摸仍走 onTap；遥控下可聚焦 + OK/Enter 经 ActivateIntent 触发。
+    return FocusableTap(
       onTap: onTap,
-      behavior: HitTestBehavior.opaque,
+      autofocus: autofocus,
+      borderRadius: VboxRadii.button,
+      semanticLabel: label,
+      strokeWidth: TvFocusStyle.strokeSmall,
       child: Container(
         padding: VboxSpacing.symmetric(
           horizontal: VboxSpacing.xxxl,
@@ -325,5 +336,15 @@ class _ErrorActionButton extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// 是否遥控模态（宿主未注入 [UiFormController] 时按触摸处理）。
+bool _isRemoteMode(BuildContext context) {
+  try {
+    return Provider.of<UiFormController>(context, listen: false).modality ==
+        InputModality.remote;
+  } catch (_) {
+    return false;
   }
 }
