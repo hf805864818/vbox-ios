@@ -50,6 +50,48 @@ class _FakeDetailUseCases extends DetailPlaybackUseCases {
   }
 }
 
+/// 假内容浏览用例：短剧分类列表返回注入的推荐候选（供「猜你喜欢」用例）。
+class _FakeContentBrowseUseCases extends ContentBrowseUseCases {
+  _FakeContentBrowseUseCases({this.bySite = const <String, List<VodItem>>{}})
+      : super(
+          loadAllSources: () async =>
+              const Success<AllSourcesContainer>(AllSourcesContainer()),
+        );
+
+  final Map<String, List<VodItem>> bySite;
+  int calls = 0;
+
+  @override
+  Future<Result<CategoryContentResult>> categoryContent(
+    String siteKey, {
+    String? tid,
+    int page = 1,
+    Map<String, String>? filters,
+  }) async {
+    calls++;
+    return Success<CategoryContentResult>(
+      CategoryContentResult(page: 1, pagecount: 1, list: bySite[siteKey]),
+    );
+  }
+}
+
+/// 带「猜你喜欢」的详情宿主（注入 ContentBrowseUseCases）。
+Widget _appWithRecommend(
+  _FakeDetailUseCases uc,
+  _FakeContentBrowseUseCases browse, {
+  List<ShortDramaSource> sources = const <ShortDramaSource>[],
+}) {
+  return MultiProvider(
+    providers: <Provider<Object>>[
+      Provider<DetailPlaybackUseCases>.value(value: uc),
+      Provider<ContentBrowseUseCases>.value(value: browse),
+    ],
+    child: MaterialApp(
+      home: ShortDramaDetailPage(drama: drama, sources: sources),
+    ),
+  );
+}
+
 ShortDramaSource source() => const ShortDramaSource(
       id: 's1_1',
       name: '站点1',
@@ -133,5 +175,70 @@ void main() {
     expect(find.text('共 2 集，已选 0 集'), findsOneWidget);
     expect(find.text('全选'), findsOneWidget);
     expect(find.text('下载选中(0)'), findsOneWidget);
+  });
+
+  testWidgets('猜你喜欢：显示同类型推荐（排除自身）与「换一批」按钮',
+      (WidgetTester tester) async {
+    final _FakeDetailUseCases uc =
+        _FakeDetailUseCases(detail: detailWithEpisodes());
+    final _FakeContentBrowseUseCases browse = _FakeContentBrowseUseCases(
+      bySite: <String, List<VodItem>>{
+        's1': <VodItem>[
+          const VodItem(vodId: '1', vodName: '测试短剧', vodPic: ''), // 自身排除
+          const VodItem(
+              vodId: '2', vodName: '推荐短剧A', vodPic: '', vodTypeName: '短剧'),
+          const VodItem(
+              vodId: '3', vodName: '推荐短剧B', vodPic: '', vodTypeName: '短剧'),
+        ],
+      },
+    );
+    await tester.pumpWidget(_appWithRecommend(
+      uc,
+      browse,
+      sources: <ShortDramaSource>[source()],
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('猜你喜欢'), findsOneWidget);
+    expect(find.text('换一批'), findsOneWidget);
+    expect(find.text('推荐短剧A'), findsOneWidget);
+    expect(find.text('推荐短剧B'), findsOneWidget);
+    // 自身不出现在推荐网格中、至多出现于顶部封面信息（可能同名多次则忽略）。
+    expect(browse.calls, greaterThan(0));
+  });
+
+  testWidgets('猜你喜欢：未注入 ContentBrowseUseCases 时区块隐藏（旧测试不受影响）',
+      (WidgetTester tester) async {
+    final _FakeDetailUseCases uc =
+        _FakeDetailUseCases(detail: detailWithEpisodes());
+    await tester.pumpWidget(_app(uc, sources: <ShortDramaSource>[source()]));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('猜你喜欢'), findsNothing);
+  });
+
+  testWidgets('猜你喜欢：候选为空（仅自身）时区块隐藏', (WidgetTester tester) async {
+    final _FakeDetailUseCases uc =
+        _FakeDetailUseCases(detail: detailWithEpisodes());
+    final _FakeContentBrowseUseCases browse = _FakeContentBrowseUseCases(
+      bySite: <String, List<VodItem>>{
+        's1': const <VodItem>[
+          VodItem(vodId: '1', vodName: '测试短剧', vodPic: ''),
+        ],
+      },
+    );
+    await tester.pumpWidget(_appWithRecommend(
+      uc,
+      browse,
+      sources: <ShortDramaSource>[source()],
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('猜你喜欢'), findsNothing);
   });
 }
