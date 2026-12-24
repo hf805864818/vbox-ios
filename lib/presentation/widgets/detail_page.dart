@@ -49,7 +49,7 @@ import '../theme/tokens/radii.dart';
 import '../theme/tokens/typography.dart';
 import 'cascading_image.dart';
 import 'download/download_overlay_widgets.dart';
-import 'input/focus_affordance.dart';
+import 'input/input.dart';
 import 'platform_async_image.dart';
 
 /// 详情页。
@@ -1118,6 +1118,7 @@ class _DetailPageState extends State<DetailPage> {
           child: FocusableTap(
             onTap: () => Navigator.of(context).maybePop(),
             borderRadius: BorderRadius.circular(20),
+            scaleOnFocus: 1.03,
             child: Container(
               width: 40,
               height: 40,
@@ -1496,6 +1497,7 @@ class _DetailPageState extends State<DetailPage> {
     return FocusableTap(
       onTap: () => setState(() => _castTab = tab),
       borderRadius: BorderRadius.circular(VboxRadii.r6),
+      scaleOnFocus: 1.03,
       semanticLabel: tab,
       semanticSelected: selected,
       child: Container(
@@ -1657,6 +1659,7 @@ class _DetailPageState extends State<DetailPage> {
             FocusableTap(
               onTap: _toggleFavorite,
               borderRadius: BorderRadius.circular(20),
+              scaleOnFocus: 1.03,
               child: Semantics(
                 button: true,
                 selected: _favorite,
@@ -1777,6 +1780,7 @@ class _DetailPageState extends State<DetailPage> {
           return FocusableTap(
             onTap: () => setState(() => _selectedCloudDrive = drive),
             borderRadius: BorderRadius.circular(VboxRadii.r8),
+            scaleOnFocus: 1.03,
             semanticLabel: drive,
             semanticSelected: selected,
             child: Container(
@@ -2107,6 +2111,7 @@ class _DetailPageState extends State<DetailPage> {
     return FocusableTap(
       onTap: onTap,
       borderRadius: BorderRadius.circular(VboxRadii.r8),
+      scaleOnFocus: 1.03,
       semanticLabel: label,
       semanticSelected: selected,
       child: Container(
@@ -2309,30 +2314,33 @@ class _EpisodeCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white.withValues(alpha: 0.12),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(VboxRadii.r8),
-        side: selected
-            ? const BorderSide(color: VboxColors.detailSelected, width: 1.5)
-            : BorderSide.none,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        focusColor: Colors.white.withValues(alpha: 0.30),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Center(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: Colors.white,
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      child: Material(
+        color: Colors.white.withValues(alpha: 0.12),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(VboxRadii.r8),
+          side: selected
+              ? const BorderSide(color: VboxColors.detailSelected, width: 1.5)
+              : BorderSide.none,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          focusColor: Colors.white.withValues(alpha: 0.30),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Center(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: Colors.white,
+                ),
               ),
             ),
           ),
@@ -2601,9 +2609,9 @@ class _ErrorRetry extends StatelessWidget {
 
 /// 剧照卡（TV 可聚焦：D-pad 移动焦点、OK 打开全屏；触摸端仍为点击）。
 ///
-/// 焦点态用描边 + 阴影表达（不改变布局尺寸），并自动把卡片滚到轨道中部，
-/// 避免遥控焦点走出可视区（对齐 `FocusRing` 的「只加反馈层」原则）。
-class _StillCard extends StatefulWidget {
+/// 焦点反馈交给公共层 [FocusableTap]（主色描边 + 缩放，不改变布局尺寸），
+/// 并在获得焦点时自动滚入可视区。
+class _StillCard extends StatelessWidget {
   const _StillCard({
     super.key,
     required this.urls,
@@ -2620,76 +2628,23 @@ class _StillCard extends StatefulWidget {
   final VoidCallback onOpen;
 
   @override
-  State<_StillCard> createState() => _StillCardState();
-}
-
-class _StillCardState extends State<_StillCard> {
-  bool _focused = false;
-
-  void _onFocusChange(bool focused) {
-    if (_focused == focused) return;
-    setState(() => _focused = focused);
-    if (!focused) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      Scrollable.ensureVisible(
-        context,
-        alignment: 0.5,
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOut,
-      );
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: '剧照 ${widget.index + 1}',
-      child: FocusableActionDetector(
-        onShowFocusHighlight: _onFocusChange,
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (ActivateIntent intent) {
-              widget.onOpen();
-              return null;
-            },
-          ),
-        },
-        child: GestureDetector(
-          onTap: widget.onOpen,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            curve: Curves.easeOut,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(VboxRadii.r12),
-              border: _focused
-                  ? Border.all(color: Colors.white, width: 2.5)
-                  : null,
-              boxShadow: _focused
-                  ? const <BoxShadow>[
-                      BoxShadow(
-                        color: Colors.black54,
-                        blurRadius: 12,
-                        offset: Offset(0, 4),
-                      ),
-                    ]
-                  : null,
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(VboxRadii.r12),
-              child: SizedBox(
-                width: widget.width,
-                height: widget.height,
-                child: CascadingImage(
-                  urls: widget.urls,
-                  fit: BoxFit.cover,
-                  placeholderColor: Colors.white10,
-                  timeout: const Duration(seconds: 5),
-                  readTimeout: const Duration(seconds: 15),
-                ),
-              ),
-            ),
+    return FocusableTap(
+      onTap: onOpen,
+      borderRadius: VboxRadii.card,
+      semanticLabel: '剧照 ${index + 1}',
+      scaleOnFocus: 1.03,
+      child: ClipRRect(
+        borderRadius: VboxRadii.card,
+        child: SizedBox(
+          width: width,
+          height: height,
+          child: CascadingImage(
+            urls: urls,
+            fit: BoxFit.cover,
+            placeholderColor: Colors.white10,
+            timeout: const Duration(seconds: 5),
+            readTimeout: const Duration(seconds: 15),
           ),
         ),
       ),
