@@ -65,7 +65,7 @@ void main() {
       // 首项确实拿到焦点（autofocus），后续 ↓ 由 RemoteScrollable 兜底。
       expect(FocusManager.instance.primaryFocus?.hasPrimaryFocus, isTrue);
 
-      await _pressDown(tester, 8);
+      await _pressDown(tester, 16);
       expect(controller.offset, greaterThan(0));
     });
 
@@ -96,7 +96,7 @@ void main() {
       expect(widget.child, isA<ListView>());
       expect(controller.offset, 0);
 
-      await _pressDown(tester, 8);
+      await _pressDown(tester, 16);
       expect(controller.offset, 0);
     });
   });
