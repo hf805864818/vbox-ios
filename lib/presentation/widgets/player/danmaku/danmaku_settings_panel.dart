@@ -33,9 +33,9 @@ class DanmakuSettingsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      child: RemoteScrollable(
+    return RemoteScrollable(
         axis: Axis.vertical,
+        child: SingleChildScrollView(
         child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
