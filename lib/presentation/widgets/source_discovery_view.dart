@@ -538,7 +538,9 @@ class _SourceDiscoveryViewState extends State<SourceDiscoveryView> {
               ),
             ),
             Flexible(
-              child: ListView(
+              child: RemoteScrollable(
+                axis: Axis.vertical,
+                child: ListView(
                 shrinkWrap: true,
                 padding: const EdgeInsets.only(bottom: VboxSpacing.xs),
                 children: <Widget>[
@@ -566,6 +568,7 @@ class _SourceDiscoveryViewState extends State<SourceDiscoveryView> {
                       onTap: () => Navigator.of(sheetContext).pop(opt),
                     ),
                 ],
+              ),
               ),
             ),
             Divider(height: 1, color: scheme.outlineVariant),
