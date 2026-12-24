@@ -455,8 +455,10 @@ class _EmbyAccountCardState extends State<EmbyAccountCard> {
             ),
           ),
         ),
-        GestureDetector(
+        FocusableTap(
           onTap: _busy ? null : _startNew,
+          borderRadius: BorderRadius.circular(VboxRadii.r8),
+          semanticLabel: '新增服务器',
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
@@ -517,8 +519,10 @@ class _EmbyAccountCardState extends State<EmbyAccountCard> {
   }
 
   Widget _solidButton(String label, Color primary, {VoidCallback? onTap}) {
-    return GestureDetector(
+    return FocusableTap(
       onTap: _busy ? null : onTap,
+      borderRadius: BorderRadius.circular(VboxRadii.r8),
+      semanticLabel: label,
       child: Container(
         alignment: Alignment.center,
         padding: const EdgeInsets.symmetric(vertical: 10),
@@ -539,8 +543,10 @@ class _EmbyAccountCardState extends State<EmbyAccountCard> {
   }
 
   Widget _tintButton(String label, Color color, {VoidCallback? onTap}) {
-    return GestureDetector(
+    return FocusableTap(
       onTap: onTap,
+      borderRadius: BorderRadius.circular(VboxRadii.r8),
+      semanticLabel: label,
       child: Container(
         alignment: Alignment.center,
         padding: const EdgeInsets.symmetric(vertical: 9),
