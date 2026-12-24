@@ -564,16 +564,24 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           autofocus: true,
           maxLength: 100,
           hintText: '输入弹幕内容',
+          // 遥控 OK/软键盘回车直接发送（不必方向键移到按钮）。
+          onSubmitted: (String v) => Navigator.of(ctx).pop(v.trim()),
           decoration: const InputDecoration(hintText: '输入弹幕内容'),
         ),
         actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('取消'),
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r8),
+            child: TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('取消'),
+            ),
           ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(input.text.trim()),
-            child: const Text('发送'),
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r8),
+            child: TextButton(
+              onPressed: () => Navigator.of(ctx).pop(input.text.trim()),
+              child: const Text('发送'),
+            ),
           ),
         ],
       ),
@@ -891,18 +899,25 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           keyboardType: TextInputType.url,
           textInputAction: TextInputAction.done,
           actionHint: '完成',
+          onSubmitted: (String v) => Navigator.of(ctx).pop(v.trim()),
           decoration: const InputDecoration(
             hintText: '字幕文件地址（.srt / .vtt / .ass）',
           ),
         ),
         actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('取消'),
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r8),
+            child: TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('取消'),
+            ),
           ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(input.text.trim()),
-            child: const Text('加载'),
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r8),
+            child: TextButton(
+              onPressed: () => Navigator.of(ctx).pop(input.text.trim()),
+              child: const Text('加载'),
+            ),
           ),
         ],
       ),
