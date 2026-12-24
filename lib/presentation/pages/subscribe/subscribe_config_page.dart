@@ -26,6 +26,7 @@ import 'package:flutter/material.dart';
 import '../../../data/datasources/local/subscribe_config_store.dart';
 import '../../../data/datasources/remote/subscribe_config_loader.dart';
 import '../../theme/theme.dart';
+import '../../widgets/input/input.dart';
 
 /// 订阅配置页。
 class SubscribeConfigPage extends StatefulWidget {
@@ -75,15 +76,18 @@ class _SubscribeConfigPageState extends State<SubscribeConfigPage> {
   Widget _scaffold(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('订阅配置')),
-      body: ListView(
-        padding: const EdgeInsets.only(
-          top: VboxSpacing.lg,
-          bottom: VboxSpacing.xxxl,
+      body: RemoteScrollable(
+        axis: Axis.vertical,
+        child: ListView(
+          padding: const EdgeInsets.only(
+            top: VboxSpacing.lg,
+            bottom: VboxSpacing.xxxl,
+          ),
+          children: <Widget>[
+            _buildAddCard(context),
+            if (_store.hasConfigUrls) _buildSubscribedSection(context),
+          ],
         ),
-        children: <Widget>[
-          _buildAddCard(context),
-          if (_store.hasConfigUrls) _buildSubscribedSection(context),
-        ],
       ),
     );
   }
@@ -119,18 +123,19 @@ class _SubscribeConfigPageState extends State<SubscribeConfigPage> {
             ),
           ),
           const SizedBox(height: VboxSpacing.sm),
-          TextField(
+          RemoteTextField(
             controller: _urlController,
-            autocorrect: false,
-            enableSuggestions: false,
+            hintText: 'URL',
             keyboardType: TextInputType.url,
+            textInputAction: TextInputAction.done,
+            actionHint: '完成',
+            onSubmitted: (_) => unawaited(_add()),
             style: const TextStyle(fontSize: VboxTypography.s13),
             decoration: const InputDecoration(
               hintText: 'URL',
               isDense: true,
               border: OutlineInputBorder(borderRadius: VboxRadii.button),
             ),
-            onSubmitted: (_) => unawaited(_add()),
           ),
           const SizedBox(height: VboxSpacing.lg),
           ValueListenableBuilder<TextEditingValue>(
@@ -318,11 +323,13 @@ class _SubscriptionRow extends StatelessWidget {
       child: Material(
         color: background,
         borderRadius: VboxRadii.button,
-        child: InkWell(
-          borderRadius: VboxRadii.button,
-          onTap: onTap,
-          onLongPress: onDelete,
-          child: Container(
+        child: FocusRing(
+          radius: VboxRadii.button,
+          child: InkWell(
+            borderRadius: VboxRadii.button,
+            onTap: onTap,
+            onLongPress: onDelete,
+            child: Container(
             padding: const EdgeInsets.symmetric(
               horizontal: VboxSpacing.md,
               vertical: VboxSpacing.md,
@@ -367,6 +374,7 @@ class _SubscriptionRow extends StatelessWidget {
                 if (isActive)
                   const Icon(Icons.check_circle, color: rose, size: 18),
               ],
+            ),
             ),
           ),
         ),
