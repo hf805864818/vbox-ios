@@ -64,9 +64,14 @@ class InputShortcuts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool mouse = context.select<UiFormController, bool>(
-      (UiFormController c) => c.modality == InputModality.mouseKeyboard,
-    );
+    bool mouse;
+    try {
+      mouse = context.select<UiFormController, bool>(
+        (UiFormController c) => c.modality == InputModality.mouseKeyboard,
+      );
+    } catch (_) {
+      mouse = false;
+    }
     if (!mouse) return child;
     return CallbackShortcuts(bindings: _bindings(), child: child);
   }
