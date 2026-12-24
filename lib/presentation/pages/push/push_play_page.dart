@@ -1,4 +1,4 @@
-/// 推送播放页（批次 G · G-03）。
+﻿/// 推送播放页（批次 G · G-03）。
 ///
 /// 唯一真相源：iOS `vbox/Views/PushPlayView.swift`
 ///   · 空态：类型图标 + 「暂无推送链接」+ 引导文案 + 「添加链接」按钮；
@@ -620,6 +620,16 @@ class _PushPlayAddSheetState extends State<PushPlayAddSheet> {
     super.dispose();
   }
 
+  /// 是否遥控模态：遥控下才有自动聚焦（触摸时避免模态一打开就弹键盘）。
+  bool get _isRemote {
+    try {
+      return Provider.of<UiFormController>(context, listen: false).modality ==
+          InputModality.remote;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 自动识别类型（对齐 iOS `autoDetectType`）。
   void _autoDetectType() {
     final String url = _url.text.trim();
@@ -656,7 +666,9 @@ class _PushPlayAddSheetState extends State<PushPlayAddSheet> {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     return SafeArea(
-      child: SingleChildScrollView(
+      child: RemoteScrollable(
+        axis: Axis.vertical,
+        child: SingleChildScrollView(
         padding: EdgeInsets.only(
           left: VboxSpacing.lg,
           right: VboxSpacing.lg,
@@ -716,6 +728,8 @@ class _PushPlayAddSheetState extends State<PushPlayAddSheet> {
             const SizedBox(height: VboxSpacing.sm),
             RemoteTextField(
               controller: _title,
+              autofocus: _isRemote,
+              onSubmitted: (_) => _saveAndDismiss(),
               hintText: '自动识别，可自定义',
               decoration: InputDecoration(
                 hintText: '自动识别，可自定义',
@@ -753,6 +767,7 @@ class _PushPlayAddSheetState extends State<PushPlayAddSheet> {
             const SizedBox(height: VboxSpacing.sm),
             RemoteTextField(
               controller: _url,
+              onSubmitted: (_) => _saveAndDismiss(),
               maxLines: 4,
               minLines: 3,
               hintText: '粘贴网盘或视频链接',
@@ -858,6 +873,7 @@ class _PushPlayAddSheetState extends State<PushPlayAddSheet> {
             ),
           ],
         ),
+      ),
       ),
     );
   }
