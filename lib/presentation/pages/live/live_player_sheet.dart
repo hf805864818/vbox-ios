@@ -240,9 +240,12 @@ class _LivePlayerSheetState extends State<LivePlayerSheet> {
               ),
             ),
           ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('完成'),
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r8),
+            child: TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('完成'),
+            ),
           ),
         ],
       ),
@@ -372,9 +375,12 @@ class _LivePlayerSheetState extends State<LivePlayerSheet> {
               style: const TextStyle(fontSize: 13, color: Colors.white70),
             ),
           ),
-          TextButton(
-            onPressed: () => _play(_current),
-            child: const Text('重试', style: TextStyle(color: Colors.orange)),
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r8),
+            child: TextButton(
+              onPressed: () => _play(_current),
+              child: const Text('重试', style: TextStyle(color: Colors.orange)),
+            ),
           ),
         ],
       );
