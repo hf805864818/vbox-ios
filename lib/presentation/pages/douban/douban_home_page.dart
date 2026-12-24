@@ -26,6 +26,8 @@ import 'douban_banner_metrics.dart';
 import 'douban_category_page.dart';
 import 'douban_quick_categories.dart';
 import 'douban_widgets.dart';
+import '../../widgets/input/input.dart';
+import '../../widgets/input/remote_scrollable.dart';
 
 /// 读取可选的 [UiFormController]（部分测试宿主未提供该 Provider）。
 ///
@@ -223,7 +225,9 @@ class _DoubanHomeViewState extends State<DoubanHomeView> {
     // 测试宿主未注入该 Provider 时返回 null → 按非桌面处理（基线 200）。
     final UiFormController? form = _watchForm(context);
     final bool isDesktop = form?.env.isDesktop ?? false;
-    return ListView(
+    return RemoteScrollable(
+      axis: Axis.vertical,
+      child: ListView(
       // UI-B2：允许内容不足一屏时也能下拉（配合外层 RefreshIndicator）。
       physics: const AlwaysScrollableScrollPhysics(),
       // 桌面端底部留白避开悬浮胶囊 TabBar（Android / iOS 保持原样）。
@@ -241,6 +245,7 @@ class _DoubanHomeViewState extends State<DoubanHomeView> {
         ),
         for (final DoubanHomeSection section in feed.sections) _buildSection(section),
       ],
+      ),
     );
   }
 
@@ -419,8 +424,12 @@ class _DoubanBannerState extends State<_DoubanBanner> {
                         padding: VboxSpacing.symmetric(
                           horizontal: VboxSpacing.xs,
                         ),
-                        child: GestureDetector(
+                        child: FocusableTap(
                           onTap: () => widget.onTap?.call(subject),
+                          borderRadius: BorderRadius.circular(radius),
+                          semanticLabel: subject.title,
+                          strokeWidth: TvFocusStyle.stroke,
+                          scaleOnFocus: TvFocusStyle.scaleLarge,
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(radius),
                             child: Stack(
