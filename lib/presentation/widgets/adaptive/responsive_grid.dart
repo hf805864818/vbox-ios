@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 
 import '../../theme/tokens/spacing.dart';
 import '../../ui_mode/ui_mode.dart';
+import '../input/input.dart';
 
 /// 响应式网格（同一份子项，按形态产出不同列数）。
 class ResponsiveGrid extends StatelessWidget {
@@ -67,7 +68,9 @@ class ResponsiveGrid extends StatelessWidget {
             ? constraints.maxWidth
             : MediaQuery.sizeOf(context).width;
         final int count = columns ?? columnsFor(form: form, width: width);
-        return GridView.count(
+        return RemoteScrollable(
+          axis: Axis.vertical,
+          child: GridView.count(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           padding: padding,
@@ -76,6 +79,7 @@ class ResponsiveGrid extends StatelessWidget {
           crossAxisSpacing: spacing,
           childAspectRatio: childAspectRatio,
           children: children,
+          ),
         );
       },
     );
