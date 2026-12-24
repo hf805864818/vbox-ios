@@ -2011,8 +2011,20 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   void _onControlsPanelStateChanged() {
     final bool open = _controls.hasAnyPanelOpen;
     if (open == _panelOpenCached) return;
+    final bool wasOpen = _panelOpenCached;
     _panelOpenCached = open;
     if (!mounted) return;
+    // 面板关闭后焦点可能滞留在已销毁的节点 → 归还到根节点（遥控左右 seek /
+    // 上下音量 / 方向唤控制栏都依赖 primaryFocus == _keyFocusNode 判定 onRoot）。
+    if (wasOpen && !open && _isRemote) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final FocusNode? p = FocusManager.instance.primaryFocus;
+        if (p == null || p is FocusScopeNode) {
+          _keyFocusNode.requestFocus();
+        }
+      });
+    }
     // 面板可能由子组件回调在 build/布局阶段触发 notify；延后一帧再重建。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) setState(() {});
@@ -2273,9 +2285,19 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           _hideTimer?.cancel();
         }
       },
-      child: Focus(
+      child: RemoteScope(
+        onToolsMenu: () {
+          if (_controlsVisible) _controls.onToggleToolsMenu?.call();
+        },
+        onSeek: (int deltaSeconds) {
+          if (_controlsVisible) _remoteSeek(deltaSeconds * 1000);
+        },
+        child: Focus(
         focusNode: _keyFocusNode,
-        autofocus: true,
+        // 不再 autofocus：初始焦点交给控制层「播放/暂停」按钮（remote 模态由
+        // _PlayButton 的 autofocus 声明）。根节点仅作 onKeyEvent 监听（canRequestFocus
+        // 仍为 true 以便媒体键/控制栏隐藏时的唤出键能冒泡到它）。
+        autofocus: false,
         onKeyEvent: _onPlayerKey,
         child: Scaffold(
         backgroundColor: Colors.black,
@@ -2419,6 +2441,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             ],
           ),
         ),
+      ),
       ),
       ),
     );
