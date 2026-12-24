@@ -33,6 +33,7 @@ import '../douban/douban_home_page.dart';
 import '../douban/douban_ranking_page.dart';
 import '../search/search_page.dart';
 import 'source_sheet.dart';
+import '../../ui_mode/ui_mode.dart';
 
 /// 首页（内容浏览）。默认展示豆瓣推荐；切换源后覆盖展示对应站点源发现页。
 class VboxHomePage extends StatefulWidget {
@@ -54,6 +55,15 @@ class _VboxHomePageState extends State<VboxHomePage> with VboxLifecycleMixin {
   String? _siteKey;
   bool _loadingSites = false;
 
+  /// 首页首项（搜索入口）焦点：remote 模态下页面打开即请求焦点（P0-2）。
+  final FocusNode _searchFocus = FocusNode(debugLabel: 'home_search');
+
+  @override
+  void dispose() {
+    _searchFocus.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -65,6 +75,18 @@ class _VboxHomePageState extends State<VboxHomePage> with VboxLifecycleMixin {
     } else {
       unawaited(_loadSites());
     }
+    // remote 模态：首帧后把焦点落到搜索入口（可见焦点环）。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      try {
+        final UiFormController form = context.read<UiFormController>();
+        if (form.modality == InputModality.remote) {
+          _searchFocus.requestFocus();
+        }
+      } catch (_) {
+        // 宿主未注入 Provider（测试）→ 忽略。
+      }
+    });
   }
 
   /// 加载站点清单（仅供「切换源」使用；失败 / 为空**不报错**，保持豆瓣默认内容）。
@@ -203,6 +225,7 @@ class _VboxHomePageState extends State<VboxHomePage> with VboxLifecycleMixin {
       button: true,
       label: '搜索影片、剧集',
       child: InkWell(
+        focusNode: _searchFocus,
         borderRadius: BorderRadius.circular(12),
         onTap: _openSearch,
         child: Container(
