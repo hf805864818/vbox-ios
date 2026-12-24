@@ -53,6 +53,10 @@ class SystemPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             "hasTouchscreen" -> result.success(
                 ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
             )
+            "isTelevisionConfig" -> {
+                val uiMode = ctx.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
+                result.success(uiMode == Configuration.UI_MODE_TYPE_TELEVISION)
+            }
             else -> result.notImplemented()
         }
     }
