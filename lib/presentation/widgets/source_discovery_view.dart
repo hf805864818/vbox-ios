@@ -1,4 +1,4 @@
-﻿/// 源发现（单源分类浏览）视图（批次 D · D-07）。
+/// 源发现（单源分类浏览）视图（批次 D · D-07）。
 ///
 /// 对齐 iOS `SourceDiscoveryView`（`vbox/Views/SourceDiscoveryView.swift`）：
 ///   · 顶栏：返回 + 源名下拉按钮（17pt semibold + chevron.down）+ 右侧
@@ -722,26 +722,29 @@ class _SourceDiscoveryViewState extends State<SourceDiscoveryView> {
     if (cats.isEmpty) return const SizedBox.shrink();
     return SizedBox(
       height: 48,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
-        children: <Widget>[
-          VboxChip(
-            label: '推荐',
-            selected: _selectedTid == null,
-            selectedColor: VboxColors.skinPrimaryRose,
-            onTap: () => _selectTid(null),
-          ),
-          for (int i = 0; i < cats.length; i++) ...<Widget>[
-            const SizedBox(width: VboxSpacing.sm),
+      child: RemoteScrollable(
+        axis: Axis.horizontal,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
+          children: <Widget>[
             VboxChip(
-              label: cats[i].typeName,
-              selected: _selectedTid == cats[i].typeId,
+              label: '推荐',
+              selected: _selectedTid == null,
               selectedColor: VboxColors.skinPrimaryRose,
-              onTap: () => _selectTid(cats[i].typeId),
+              onTap: () => _selectTid(null),
             ),
+            for (int i = 0; i < cats.length; i++) ...<Widget>[
+              const SizedBox(width: VboxSpacing.sm),
+              VboxChip(
+                label: cats[i].typeName,
+                selected: _selectedTid == cats[i].typeId,
+                selectedColor: VboxColors.skinPrimaryRose,
+                onTap: () => _selectTid(cats[i].typeId),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -804,16 +807,19 @@ class _SourceDiscoveryViewState extends State<SourceDiscoveryView> {
     }
     return SizedBox(
       height: 34,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: VboxSpacing.symmetric(
-            horizontal: VboxSpacing.lg, vertical: VboxSpacing.compact),
-        children: <Widget>[
-          for (int i = 0; i < chips.length; i++) ...<Widget>[
-            if (i > 0) const SizedBox(width: VboxSpacing.sm),
-            chips[i],
+      child: RemoteScrollable(
+        axis: Axis.horizontal,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: VboxSpacing.symmetric(
+              horizontal: VboxSpacing.lg, vertical: VboxSpacing.compact),
+          children: <Widget>[
+            for (int i = 0; i < chips.length; i++) ...<Widget>[
+              if (i > 0) const SizedBox(width: VboxSpacing.sm),
+              chips[i],
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -888,15 +894,18 @@ class _SourceDiscoveryViewState extends State<SourceDiscoveryView> {
   Widget _scrollableCenter(Widget child) {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        return ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: <Widget>[
-            SizedBox(
-              height: constraints.maxHeight,
-              width: constraints.maxWidth,
-              child: Center(child: child),
-            ),
-          ],
+        return RemoteScrollable(
+          axis: Axis.vertical,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            children: <Widget>[
+              SizedBox(
+                height: constraints.maxHeight,
+                width: constraints.maxWidth,
+                child: Center(child: child),
+              ),
+            ],
+          ),
         );
       },
     );
@@ -924,22 +933,26 @@ class _SourceDiscoveryViewState extends State<SourceDiscoveryView> {
 
         final bool paging = _isBrowsingCategory;
         final bool showFooter = paging && _hasMore;
-        return GridView.builder(
+        return RemoteScrollable(
+          axis: Axis.vertical,
           controller: _scroll,
-          padding: const EdgeInsets.fromLTRB(paddingH, 12, paddingH, 100),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            mainAxisSpacing: spacing,
-            crossAxisSpacing: spacing,
-            mainAxisExtent: cellExtent,
+          child: GridView.builder(
+            controller: _scroll,
+            padding: const EdgeInsets.fromLTRB(paddingH, 12, paddingH, 100),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              mainAxisSpacing: spacing,
+              crossAxisSpacing: spacing,
+              mainAxisExtent: cellExtent,
+            ),
+            itemCount: _displayItems.length + (showFooter ? 1 : 0),
+            itemBuilder: (BuildContext context, int index) {
+              if (index >= _displayItems.length) {
+                return _buildLoadMoreFooter();
+              }
+              return _posterFromVod(_displayItems[index], index);
+            },
           ),
-          itemCount: _displayItems.length + (showFooter ? 1 : 0),
-          itemBuilder: (BuildContext context, int index) {
-            if (index >= _displayItems.length) {
-              return _buildLoadMoreFooter();
-            }
-            return _posterFromVod(_displayItems[index], index);
-          },
         );
       },
     );
@@ -972,25 +985,28 @@ class _SourceDiscoveryViewState extends State<SourceDiscoveryView> {
       );
     }
     return Center(
-      child: InkWell(
-        onTap: _loadMore,
-        borderRadius: BorderRadius.circular(VboxRadii.chip.topLeft.x),
-        child: Padding(
-          padding: VboxSpacing.symmetric(vertical: VboxSpacing.sm),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(Icons.arrow_downward,
-                  size: VboxTypography.s12, color: scheme.onSurfaceVariant),
-              const SizedBox(width: VboxSpacing.xs),
-              Text(
-                '加载更多',
-                style: TextStyle(
-                  fontSize: VboxTypography.s12,
-                  color: scheme.onSurfaceVariant,
+      child: FocusRing(
+        radius: VboxRadii.chip,
+        child: InkWell(
+          onTap: _loadMore,
+          borderRadius: BorderRadius.circular(VboxRadii.chip.topLeft.x),
+          child: Padding(
+            padding: VboxSpacing.symmetric(vertical: VboxSpacing.sm),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(Icons.arrow_downward,
+                    size: VboxTypography.s12, color: scheme.onSurfaceVariant),
+                const SizedBox(width: VboxSpacing.xs),
+                Text(
+                  '加载更多',
+                  style: TextStyle(
+                    fontSize: VboxTypography.s12,
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1212,51 +1228,54 @@ class _FilterChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     const Color rose = VboxColors.skinPrimaryRose;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(VboxRadii.capsule),
-      child: Container(
-        padding: VboxSpacing.symmetric(
-            horizontal: VboxSpacing.md, vertical: VboxSpacing.compact),
-        decoration: BoxDecoration(
-          color: hasSelection
-              ? rose.withValues(alpha: 0.1)
-              : scheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(VboxRadii.capsule),
-          border: Border.all(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.capsule),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(VboxRadii.capsule),
+        child: Container(
+          padding: VboxSpacing.symmetric(
+              horizontal: VboxSpacing.md, vertical: VboxSpacing.compact),
+          decoration: BoxDecoration(
             color: hasSelection
-                ? rose.withValues(alpha: 0.3)
-                : scheme.outlineVariant.withValues(alpha: 0.5),
-            width: 0.5,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: VboxTypography.s12,
-                color: scheme.onSurfaceVariant,
-              ),
+                ? rose.withValues(alpha: 0.1)
+                : scheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(VboxRadii.capsule),
+            border: Border.all(
+              color: hasSelection
+                  ? rose.withValues(alpha: 0.3)
+                  : scheme.outlineVariant.withValues(alpha: 0.5),
+              width: 0.5,
             ),
-            const SizedBox(width: VboxSpacing.xs),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 96),
-              child: Text(
-                value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                title,
                 style: TextStyle(
                   fontSize: VboxTypography.s12,
-                  fontWeight: FontWeight.w500,
-                  color: hasSelection ? rose : scheme.onSurface,
+                  color: scheme.onSurfaceVariant,
                 ),
               ),
-            ),
-            Icon(Icons.expand_more,
-                size: VboxTypography.s12, color: scheme.onSurfaceVariant),
-          ],
+              const SizedBox(width: VboxSpacing.xs),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 96),
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: VboxTypography.s12,
+                    fontWeight: FontWeight.w500,
+                    color: hasSelection ? rose : scheme.onSurface,
+                  ),
+                ),
+              ),
+              Icon(Icons.expand_more,
+                  size: VboxTypography.s12, color: scheme.onSurfaceVariant),
+            ],
+          ),
         ),
       ),
     );
