@@ -71,7 +71,7 @@ void main() {
       expect(_ringBorder(tester).top.color, isNot(Colors.transparent));
       final AnimatedScale scale =
           tester.widget<AnimatedScale>(find.byType(AnimatedScale));
-      expect(scale.scale, closeTo(1.04, 0.001));
+      expect(scale.scale, closeTo(1.05, 0.001));
     });
 
     testWidgets('遥控模态失焦：描边透明', (WidgetTester tester) async {
