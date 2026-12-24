@@ -235,10 +235,13 @@ class _WelfareSpiderMainPageState extends State<WelfareSpiderMainPage> {
         ),
         const Divider(height: 1),
         Expanded(
-          child: PageView(
-            controller: _pageController,
-            onPageChanged: (int index) => setState(() => _selectedTab = index),
-            children: <Widget>[
+          child: RemoteScrollable(
+            axis: Axis.horizontal,
+            pageController: _pageController,
+            child: PageView(
+              controller: _pageController,
+              onPageChanged: (int index) => setState(() => _selectedTab = index),
+              children: <Widget>[
               for (final FuliCategory cat in _categories)
                 _WelfareCategoryTabView(
                   key: ValueKey<String>('welfare-cat-${cat.typeId}'),
@@ -255,7 +258,8 @@ class _WelfareSpiderMainPageState extends State<WelfareSpiderMainPage> {
                 service: widget.service,
                 onVideoTap: _openVideo,
               ),
-            ],
+              ],
+            ),
           ),
         ),
       ],
@@ -344,25 +348,28 @@ class _WelfareCategoryTabBarState extends State<_WelfareCategoryTabBar> {
     }
     return SizedBox(
       height: 44,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: VboxSpacing.sm),
-        child: Row(
-          children: <Widget>[
-            for (int i = 0; i < widget.categories.length; i++)
+      child: RemoteScrollable(
+        axis: Axis.horizontal,
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: VboxSpacing.sm),
+          child: Row(
+            children: <Widget>[
+              for (int i = 0; i < widget.categories.length; i++)
+                _tabButton(
+                  key: _keys[i],
+                  title: widget.categories[i].typeName,
+                  isSelected: widget.selectedTab == i,
+                  onTap: () => widget.onSelect(i),
+                ),
               _tabButton(
-                key: _keys[i],
-                title: widget.categories[i].typeName,
-                isSelected: widget.selectedTab == i,
-                onTap: () => widget.onSelect(i),
+                key: _keys[widget.categories.length],
+                title: '搜索',
+                isSelected: widget.selectedTab == widget.categories.length,
+                onTap: () => widget.onSelect(widget.categories.length),
               ),
-            _tabButton(
-              key: _keys[widget.categories.length],
-              title: '搜索',
-              isSelected: widget.selectedTab == widget.categories.length,
-              onTap: () => widget.onSelect(widget.categories.length),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -375,10 +382,14 @@ class _WelfareCategoryTabBarState extends State<_WelfareCategoryTabBar> {
     required VoidCallback onTap,
   }) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      key: key,
-      onTap: onTap,
-      child: Padding(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      strokeWidth: TvFocusStyle.strokeSmall,
+      scaleOnFocus: 1.0,
+      child: InkWell(
+        key: key,
+        onTap: onTap,
+        child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: VboxSpacing.md),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -403,6 +414,7 @@ class _WelfareCategoryTabBarState extends State<_WelfareCategoryTabBar> {
               ),
             ),
           ],
+        ),
         ),
       ),
     );
@@ -547,24 +559,27 @@ class _WelfareCategoryTabViewState extends State<_WelfareCategoryTabView> {
   Widget _subCategoryBar(List<FuliCategory> subs) {
     return Column(
       children: <Widget>[
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(
-            horizontal: VboxSpacing.md,
-            vertical: VboxSpacing.sm,
-          ),
-          child: Row(
-            children: <Widget>[
-              _subButton(title: '全部', isSelected: _selectedSub == null, onTap: _selectAll),
-              for (final FuliCategory sub in subs) ...<Widget>[
-                const SizedBox(width: VboxSpacing.sm),
-                _subButton(
-                  title: sub.typeName,
-                  isSelected: _selectedSub?.typeId == sub.typeId,
-                  onTap: () => _selectSub(sub),
-                ),
+        RemoteScrollable(
+          axis: Axis.horizontal,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(
+              horizontal: VboxSpacing.md,
+              vertical: VboxSpacing.sm,
+            ),
+            child: Row(
+              children: <Widget>[
+                _subButton(title: '全部', isSelected: _selectedSub == null, onTap: _selectAll),
+                for (final FuliCategory sub in subs) ...<Widget>[
+                  const SizedBox(width: VboxSpacing.sm),
+                  _subButton(
+                    title: sub.typeName,
+                    isSelected: _selectedSub?.typeId == sub.typeId,
+                    onTap: () => _selectSub(sub),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
         const Divider(height: 1),
@@ -578,10 +593,14 @@ class _WelfareCategoryTabViewState extends State<_WelfareCategoryTabView> {
     required VoidCallback onTap,
   }) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      borderRadius: BorderRadius.circular(VboxRadii.r14),
-      onTap: onTap,
-      child: Container(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r14),
+      strokeWidth: TvFocusStyle.strokeSmall,
+      scaleOnFocus: 1.0,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(VboxRadii.r14),
+        onTap: onTap,
+        child: Container(
         padding: const EdgeInsets.symmetric(
           horizontal: VboxSpacing.md,
           vertical: 6,
@@ -599,6 +618,7 @@ class _WelfareCategoryTabViewState extends State<_WelfareCategoryTabView> {
             fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
             color: isSelected ? scheme.onPrimary : scheme.primary,
           ),
+        ),
         ),
       ),
     );
@@ -754,8 +774,9 @@ class _WelfareSearchTabViewState extends State<_WelfareSearchTabView> {
             Icon(Icons.search, size: VboxTypography.s14, color: secondary),
             const SizedBox(width: VboxSpacing.sm),
             Expanded(
-              child: TextField(
+              child: RemoteTextField(
                 controller: _keywordController,
+                hintText: '搜索视频',
                 style: const TextStyle(fontSize: VboxTypography.s14),
                 textInputAction: TextInputAction.search,
                 decoration: const InputDecoration(
@@ -832,9 +853,10 @@ class _VideoGrid extends StatelessWidget {
         }
         return false;
       },
-      child: CustomScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: <Widget>[
+      child: RemoteScrollable(
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: <Widget>[
           SliverPadding(
             padding: const EdgeInsets.all(VboxSpacing.md),
             sliver: SliverGrid(
@@ -881,7 +903,8 @@ class _VideoGrid extends StatelessWidget {
                 ),
               ),
             ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -945,7 +968,10 @@ class WelfareVideoCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(VboxRadii.r10),
       semanticLabel: video.vodName,
       scaleOnFocus: TvFocusStyle.scaleLarge,
-      child: Column(
+      child: FocusRing(
+        radius: BorderRadius.circular(VboxRadii.r10),
+        scaleOnFocus: 1.0,
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           ClipRRect(
@@ -1016,6 +1042,7 @@ class WelfareVideoCard extends StatelessWidget {
             ),
           ),
         ],
+        ),
       ),
     );
   }
@@ -1047,9 +1074,16 @@ class _WelfareCategoryNavigator extends StatefulWidget {
 
 class _WelfareCategoryNavigatorState extends State<_WelfareCategoryNavigator> {
   String? _expandedTypeId;
+  final TextEditingController _categoryController = TextEditingController();
   String _searchText = '';
 
   bool get _showSearch => widget.categories.length > 30;
+
+  @override
+  void dispose() {
+    _categoryController.dispose();
+    super.dispose();
+  }
 
   List<FuliCategory> get _filtered {
     if (_searchText.isEmpty) return widget.categories;
@@ -1155,22 +1189,28 @@ class _WelfareCategoryNavigatorState extends State<_WelfareCategoryNavigator> {
             Icon(Icons.search, size: VboxTypography.s14, color: secondary),
             const SizedBox(width: VboxSpacing.sm),
             Expanded(
-              child: TextField(
+              child: RemoteTextField(
+                controller: _categoryController,
+                hintText: '搜索分类',
                 style: const TextStyle(fontSize: VboxTypography.s14),
                 decoration: const InputDecoration(
                   hintText: '搜索分类',
                   border: InputBorder.none,
                   isDense: true,
                 ),
-                onChanged: (String value) =>
-                    setState(() => _searchText = value),
+                onChanged: (String value) {
+                  setState(() => _searchText = value);
+                },
               ),
             ),
             if (_searchText.isNotEmpty)
               IconButton(
                 icon: Icon(Icons.cancel, size: VboxTypography.s16, color: secondary),
                 tooltip: '清空',
-                onPressed: () => setState(() => _searchText = ''),
+                onPressed: () {
+                  _categoryController.clear();
+                  setState(() => _searchText = '');
+                },
               ),
           ],
         ),
@@ -1180,11 +1220,12 @@ class _WelfareCategoryNavigatorState extends State<_WelfareCategoryNavigator> {
 
   Widget _content(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(VboxSpacing.rowVertical),
-      child: Column(
-        children: <Widget>[
-          GridView(
+    return RemoteScrollable(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(VboxSpacing.rowVertical),
+        child: Column(
+          children: <Widget>[
+            GridView(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -1195,9 +1236,10 @@ class _WelfareCategoryNavigatorState extends State<_WelfareCategoryNavigator> {
             children: <Widget>[
               for (final FuliCategory cat in _filtered) _gridItem(context, cat),
             ],
-          ),
-          if (_expandedTypeId != null) _subSection(context, scheme),
-        ],
+            ),
+            if (_expandedTypeId != null) _subSection(context, scheme),
+          ],
+        ),
       ),
     );
   }
@@ -1213,9 +1255,13 @@ class _WelfareCategoryNavigatorState extends State<_WelfareCategoryNavigator> {
         : isExpanded
             ? scheme.primary.withValues(alpha: 0.06)
             : _secondaryBg(context);
-    return InkWell(
-      borderRadius: BorderRadius.circular(VboxRadii.r10),
-      onTap: () {
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r10),
+      strokeWidth: TvFocusStyle.strokeSmall,
+      scaleOnFocus: 1.0,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(VboxRadii.r10),
+        onTap: () {
         if (hasSub) {
           setState(() =>
               _expandedTypeId = isExpanded ? null : category.typeId);
@@ -1223,8 +1269,8 @@ class _WelfareCategoryNavigatorState extends State<_WelfareCategoryNavigator> {
           widget.onSelect(index);
           widget.onDismiss();
         }
-      },
-      child: Container(
+        },
+        child: Container(
         padding: const EdgeInsets.symmetric(
           horizontal: 4,
           vertical: VboxSpacing.md,
@@ -1263,6 +1309,7 @@ class _WelfareCategoryNavigatorState extends State<_WelfareCategoryNavigator> {
               ),
             ],
           ],
+        ),
         ),
       ),
     );
@@ -1310,10 +1357,14 @@ class _WelfareCategoryNavigatorState extends State<_WelfareCategoryNavigator> {
 
   Widget _subChip(BuildContext context, FuliCategory sub, {required VoidCallback onTap}) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      borderRadius: BorderRadius.circular(VboxRadii.r14),
-      onTap: onTap,
-      child: Container(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r14),
+      strokeWidth: TvFocusStyle.strokeSmall,
+      scaleOnFocus: 1.0,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(VboxRadii.r14),
+        onTap: onTap,
+        child: Container(
         padding: const EdgeInsets.symmetric(
           horizontal: VboxSpacing.md,
           vertical: 6,
@@ -1325,6 +1376,7 @@ class _WelfareCategoryNavigatorState extends State<_WelfareCategoryNavigator> {
         child: Text(
           sub.typeName,
           style: TextStyle(fontSize: VboxTypography.s12, color: scheme.primary),
+        ),
         ),
       ),
     );
