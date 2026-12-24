@@ -48,9 +48,9 @@ class ToolsQuickMenuPanel extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
         width: 135,
-        child: SingleChildScrollView(
-          child: RemoteScrollable(
+        child: RemoteScrollable(
             axis: Axis.vertical,
+            child: SingleChildScrollView(
             child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
