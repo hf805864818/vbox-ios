@@ -30,6 +30,7 @@ class RemoteScrollable extends StatelessWidget {
     this.controller,
     this.pageController,
     this.enabled = true,
+    this.takeFocusWhenEmpty = false,
   });
 
   /// 子项（通常是 ListView / GridView / SingleChildScrollView / PageView）。
@@ -47,6 +48,10 @@ class RemoteScrollable extends StatelessWidget {
   /// 是否启用。
   final bool enabled;
 
+  /// 子树内没有任何可聚焦节点时（漫画阅读器等纯展示列表），是否让本容器
+  /// 自己成为焦点停靠点（否则焦点进不了子树 → 方向键无法滚动）。
+  final bool takeFocusWhenEmpty;
+
   @override
   Widget build(BuildContext context) {
     bool remote;
@@ -61,8 +66,9 @@ class RemoteScrollable extends StatelessWidget {
     if (!remote || !enabled) return child;
 
     return Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
+      canRequestFocus: takeFocusWhenEmpty,
+      autofocus: takeFocusWhenEmpty,
+      skipTraversal: !takeFocusWhenEmpty,
       onKeyEvent: (FocusNode node, KeyEvent event) => _handleKey(context, event),
       child: child,
     );
