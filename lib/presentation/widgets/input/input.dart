@@ -11,6 +11,7 @@ export 'focus_ring.dart';
 export 'hardware_input_detector.dart';
 export 'remote_scope.dart';
 export 'remote_scrollable.dart';
+export 'remote_text_field.dart';
 export 'tv_focus_style.dart';
 export 'hover_affordance.dart';
 export 'input_shortcuts.dart';
