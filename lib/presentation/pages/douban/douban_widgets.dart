@@ -13,7 +13,7 @@ import '../../widgets/fall_in_card.dart';
 import '../../widgets/platform_async_image.dart';
 import '../../widgets/skeleton_shimmer.dart';
 import '../../widgets/vbox/vbox.dart';
-import '../../widgets/input/focus_affordance.dart';
+import '../../widgets/input/input.dart';
 
 /// 评分文案（无评分 → null）。
 String? doubanRatingText(DoubanSubject subject) =>
@@ -226,14 +226,17 @@ class _DoubanSubjectRowState extends State<DoubanSubjectRow> {
           final double viewportCenter = constraints.maxWidth / 2;
           const double extent =
               DoubanSubjectRow.cardWidth + DoubanSubjectRow.cardSpacing;
-          return ListView.separated(
+          return RemoteScrollable(
+            axis: Axis.horizontal,
             controller: _controller,
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: VboxSpacing.lg),
-            itemCount: widget.items.length,
-            separatorBuilder: (BuildContext context, int index) =>
-                const SizedBox(width: DoubanSubjectRow.cardSpacing),
-            itemBuilder: (BuildContext context, int index) {
+            child: ListView.separated(
+              controller: _controller,
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: VboxSpacing.lg),
+              itemCount: widget.items.length,
+              separatorBuilder: (BuildContext context, int index) =>
+                  const SizedBox(width: DoubanSubjectRow.cardSpacing),
+              itemBuilder: (BuildContext context, int index) {
               final double center = VboxSpacing.lg +
                   index * extent +
                   DoubanSubjectRow.cardWidth / 2 -
@@ -255,6 +258,7 @@ class _DoubanSubjectRowState extends State<DoubanSubjectRow> {
                 ),
               );
             },
+            ),
           );
         },
       ),
