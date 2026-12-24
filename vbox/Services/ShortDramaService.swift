@@ -477,17 +477,33 @@ class ShortDramaService: ObservableObject {
             }
         }
 
-        // API 源：通过 HTTP 调用 ac=list 接口
+        // API 源：通过 HTTP 调用完整列表接口 ac=videolist
+        // （ac=list 精简项不返回 vod_pic → 短剧卡封面为空一直转圈；
+        //  videolist 与 list 分页一致，但多带 vod_pic/type_name/vod_year/vod_actor）。
         let api = source.api
         let baseAPI = api.hasSuffix("/") ? String(api.dropLast()) : api
-        let listUrl = "\(baseAPI)?ac=list&t=\(source.categoryId)&pg=\(page)"
+        let listUrl = "\(baseAPI)?ac=videolist&t=\(source.categoryId)&pg=\(page)"
 
         guard let url = URL(string: listUrl) else { return [] }
 
         do {
-            let (data, _) = try await URLSession.shared.data(from: url)
-            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let list = json["list"] as? [[String: Any]] else { return [] }
+            var listJSON: [[String: Any]] = []
+            if let resp = try? await URLSession.shared.data(from: url),
+               let json = try? JSONSerialization.jsonObject(with: resp.0) as? [String: Any],
+               let list = json["list"] as? [[String: Any]] {
+                listJSON = list
+            }
+            if listJSON.isEmpty {
+                // 老 CMS 不认 ac=videolist → 回退 ac=list
+                let legacyUrl = "\(baseAPI)?ac=list&t=\(source.categoryId)&pg=\(page)"
+                if let u = URL(string: legacyUrl),
+                   let resp2 = try? await URLSession.shared.data(from: u),
+                   let json = try? JSONSerialization.jsonObject(with: resp2.0) as? [String: Any],
+                   let list = json["list"] as? [[String: Any]] {
+                    listJSON = list
+                }
+            }
+            let list = listJSON
 
             return list.compactMap { dict -> VodItem? in
                 guard let name = dict["vod_name"] as? String else { return nil }
@@ -518,8 +534,34 @@ class ShortDramaService: ObservableObject {
 
     /// 供详情页「猜你喜欢」取某短剧源分类一页条目（同源 + 跨源复用）。
     /// 传 `source` 为该短剧源（含蜘蛛/API），内部与列表加载同一实现。
+    ///
+    /// 兜底补封面：API 源若个别条目仍缺 `vod_pic`（老 CMS videolist 也给空），
+    /// 用 `ac=detail&ids=` 一次批量取完整条目回填封面，否则卡片会一直转圈。
     func fetchDramasForRecommend(source: ShortDramaSource, page: Int = 1) async -> [VodItem] {
-        await fetchSourceDramas(source: source, page: page)
+        let items = await fetchSourceDramas(source: source, page: page)
+        let missing = items.filter { $0.vodPic.isEmpty }
+        guard !missing.isEmpty, source.sourceType != .jsSpider else { return items }
+        let api = source.api
+        let baseAPI = api.hasSuffix("/") ? String(api.dropLast()) : api
+        let ids = missing.prefix(30).map { $0.vodId }.joined(separator: ",")
+        guard let url = URL(string: "\(baseAPI)?ac=detail&ids=\(ids)") else { return items }
+        var coverById: [String: String] = [:]
+        if let resp = try? await URLSession.shared.data(from: url),
+           let json = try? JSONSerialization.jsonObject(with: resp.0) as? [String: Any],
+           let list = json["list"] as? [[String: Any]] {
+            for d in list {
+                let vid = d["vod_id"] as? String ?? "\(d["vod_id"] as? Int ?? 0)"
+                let pic = resolveImageUrl(d["vod_pic"] as? String ?? "", baseApi: api)
+                if !pic.isEmpty { coverById[vid] = pic }
+            }
+        }
+        guard !coverById.isEmpty else { return items }
+        return items.map { item in
+            guard item.vodPic.isEmpty, let pic = coverById[item.vodId] else { return item }
+            var x = item
+            x.vodPic = pic
+            return x
+        }
     }
 
     // MARK: - 搜索短剧
