@@ -13,6 +13,8 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
 import '../../../domain/entities/live/live.dart';
 import '../../theme/tokens/colors.dart';
@@ -20,6 +22,7 @@ import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
 import '../../theme/vbox_haptics.dart';
+import '../../ui_mode/ui_mode.dart';
 import '../../widgets/input/input.dart';
 import '../../widgets/platform_async_image.dart';
 import '../../widgets/vbox/vbox.dart';
@@ -402,9 +405,103 @@ class _ChannelCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
 
+  /// 是否遥控模态（宿主未注入 UiFormController 时按触摸处理）。
+  bool _isRemote(BuildContext context) {
+    try {
+      return Provider.of<UiFormController>(context, listen: false).modality ==
+          InputModality.remote;
+    } catch (_) {
+      return false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    Widget card = VboxCard(
+      padding: EdgeInsets.zero,
+      radius: VboxRadii.r12,
+      onTap: onTap,
+      child: Column(
+        children: <Widget>[
+          ClipRRect(
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(VboxRadii.r12 - 1),
+            ),
+            child: AspectRatio(
+              aspectRatio: 16 / 9,
+              child: Container(
+                color: scheme.surfaceContainerHighest,
+                child: PlatformAsyncImage(
+                  url: channel.logo,
+                  fit: BoxFit.contain,
+                  placeholderColor: scheme.surfaceContainerHighest,
+                  placeholder: Center(
+                    child: Icon(
+                      Icons.live_tv,
+                      size: VboxTypography.s24,
+                      color: Colors.orange.withValues(alpha: 0.60),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(
+                horizontal: VboxSpacing.sm, vertical: VboxSpacing.xs + 2),
+            child: Row(
+              children: <Widget>[
+                SizedBox(
+                  width: 56,
+                  child: Text(
+                    '${channel.routeCount}条线路',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: VboxTypography.s11,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    channel.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: VboxTypography.s14,
+                      fontWeight: FontWeight.w500,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 56),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (_isRemote(context) && onLongPress != null) {
+      // 遥控长按 OK：首次 KeyDown 由 InkWell 激活 onTap；按住产生的
+      // KeyRepeatEvent 触发一次 EPG（onLongPress）。
+      card = Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: (FocusNode node, KeyEvent event) {
+          if (event is KeyRepeatEvent &&
+              (event.logicalKey == LogicalKeyboardKey.select ||
+                  event.logicalKey == LogicalKeyboardKey.gameButtonA)) {
+            onLongPress!();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: card,
+      );
+    }
     // E5-3 Semantics 补点：TV 焦点频道卡 label（频道名）。
     return Semantics(
       button: true,
@@ -413,72 +510,7 @@ class _ChannelCard extends StatelessWidget {
         onLongPress: onLongPress,
         child: FocusRing(
           radius: BorderRadius.circular(VboxRadii.r12),
-          child: VboxCard(
-        padding: EdgeInsets.zero,
-        radius: VboxRadii.r12,
-        onTap: onTap,
-        child: Column(
-          children: <Widget>[
-            ClipRRect(
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(VboxRadii.r12 - 1),
-              ),
-              child: AspectRatio(
-                aspectRatio: 16 / 9,
-                child: Container(
-                  color: scheme.surfaceContainerHighest,
-                  child: PlatformAsyncImage(
-                    url: channel.logo,
-                    fit: BoxFit.contain,
-                    placeholderColor: scheme.surfaceContainerHighest,
-                    placeholder: Center(
-                      child: Icon(
-                        Icons.live_tv,
-                        size: VboxTypography.s24,
-                        color: Colors.orange.withValues(alpha: 0.60),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                  horizontal: VboxSpacing.sm, vertical: VboxSpacing.xs + 2),
-              child: Row(
-                children: <Widget>[
-                  SizedBox(
-                    width: 56,
-                    child: Text(
-                      '${channel.routeCount}条线路',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: VboxTypography.s11,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Text(
-                      channel.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: VboxTypography.s14,
-                        fontWeight: FontWeight.w500,
-                        color: scheme.onSurface,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 56),
-                ],
-              ),
-            ),
-          ],
-          ),
-        ),
+          child: card,
         ),
       ),
     );
