@@ -1,17 +1,20 @@
-/// 输入适配：焦点可视反馈（批次 B 补充 · TV 遥控可用性）。
+﻿/// 输入适配：焦点可视反馈（批次 B 补充 · TV 遥控可用性；P0 焦点视觉接入）。
 ///
-/// 详情页存在两类交互：
+/// 规格：`docs/Flutter_TV遥控全量覆盖与输入修复开发方案_v1.1.md` §三·五。
+///
+/// 两类交互：
 ///   1. 本身可聚焦的 `InkWell` / `IconButton`（Flutter 自带焦点与 Enter 激活），
-///      缺的只是**可见焦点态** → 原地补 `focusColor`（不改结构、保留涟漪与语义）；
-///   2. 只有 `GestureDetector` 的点击区（返回热区 / 线路 chip / 演职 tab / 收藏 /
-///      网盘 tab），遥控根本到不了 → 用 [FocusableTap]：自带焦点 + 描边 +
+///      缺的只是**可见焦点态** → 用 [FocusRing] 包一层（监听子树焦点，不新增停靠点）；
+///   2. 只有 `GestureDetector` 的点击区 → 用 [FocusableTap]：自带焦点 + 主色描边 +
 ///      `ActivateIntent`（OK/Enter）触发，触摸仍走点击。
 ///
-/// 焦点环画在 `foregroundDecoration`（覆盖在子项之上，不参与布局），因此不会
-/// 撑开任何尺寸；无 `onTap` 时不参与焦点。
+/// 描边颜色取 `Theme.of(context).colorScheme.primary`（四皮肤自动适配），
+/// **不再写死 `Colors.white`**（浅色皮肤白底上不可见）。
 library;
 
 import 'package:flutter/material.dart';
+
+import 'tv_focus_style.dart';
 
 /// 可聚焦点击区（遥控 / 键盘可到达；触摸仍可点击）。
 class FocusableTap extends StatefulWidget {
@@ -24,6 +27,12 @@ class FocusableTap extends StatefulWidget {
     this.semanticLabel,
     this.semanticSelected,
     this.autofocus = false,
+    this.focusNode,
+    this.strokeWidth = TvFocusStyle.strokeSmall,
+    this.scaleOnFocus = 1.0,
+    this.focusColor,
+    this.onFocusChange,
+    this.ensureVisible = true,
   });
 
   /// 子项。
@@ -44,27 +53,71 @@ class FocusableTap extends StatefulWidget {
   /// 是否自动获取焦点（弹窗内首个可聚焦项可用）。
   final bool autofocus;
 
+  /// 外部焦点节点（缺省内部自建）。
+  final FocusNode? focusNode;
+
+  /// 描边宽度（缺省 [TvFocusStyle.strokeSmall]）。
+  final double strokeWidth;
+
+  /// 聚焦放大系数（缺省 1.0：不放大，由调用方或外层决定；Tab / 卡片可传 1.05）。
+  final double scaleOnFocus;
+
+  /// 描边色（缺省取主题主色）。
+  final Color? focusColor;
+
+  /// 焦点变化回调。
+  final ValueChanged<bool>? onFocusChange;
+
+  /// 获得焦点时是否自动 `Scrollable.ensureVisible`（避免焦点停在屏外）。
+  final bool ensureVisible;
+
   @override
   State<FocusableTap> createState() => _FocusableTapState();
 }
 
 class _FocusableTapState extends State<FocusableTap> {
+  FocusNode? _ownNode;
   bool _focused = false;
+
+  FocusNode get _node => widget.focusNode ?? (_ownNode ??= FocusNode());
+
+  @override
+  void dispose() {
+    _ownNode?.dispose();
+    super.dispose();
+  }
 
   void _onFocusChange(bool focused) {
     if (_focused == focused) return;
     setState(() => _focused = focused);
+    widget.onFocusChange?.call(focused);
+    if (focused && widget.ensureVisible) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        Scrollable.ensureVisible(
+          context,
+          duration: TvFocusStyle.duration,
+          curve: Curves.easeOut,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        );
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final bool enabled = widget.onTap != null;
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final Color color = widget.focusColor ?? scheme.primary;
+    final bool show = _focused && enabled;
+
     return Semantics(
       button: true,
       enabled: enabled,
       label: widget.semanticLabel,
       selected: widget.semanticSelected,
       child: FocusableActionDetector(
+        focusNode: _node,
         autofocus: widget.autofocus,
         enabled: enabled,
         onShowFocusHighlight: _onFocusChange,
@@ -79,16 +132,24 @@ class _FocusableTapState extends State<FocusableTap> {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
+          child: AnimatedScale(
+            scale: show ? widget.scaleOnFocus : 1.0,
+            duration: TvFocusStyle.duration,
             curve: Curves.easeOut,
-            foregroundDecoration: _focused && enabled
-                ? BoxDecoration(
-                    borderRadius: widget.borderRadius,
-                    border: Border.all(color: Colors.white, width: 2.5),
-                  )
-                : null,
-            child: widget.child,
+            child: AnimatedContainer(
+              duration: TvFocusStyle.duration,
+              curve: Curves.easeOut,
+              foregroundDecoration: show
+                  ? BoxDecoration(
+                      borderRadius: widget.borderRadius,
+                      border: Border.all(
+                        color: color,
+                        width: widget.strokeWidth,
+                      ),
+                    )
+                  : null,
+              child: widget.child,
+            ),
           ),
         ),
       ),
