@@ -104,6 +104,7 @@ class VodItem {
     this.engineKey,
     this.metaDuration,
     this.albumName,
+    this.vodTypeName,
     this.availQualities = const <String>[],
     this.musicPlatform,
     this.lxMusicInfo,
@@ -125,6 +126,12 @@ class VodItem {
   final String? engineKey;
   final int? metaDuration;
   final String? albumName;
+
+  /// 短剧/视频类型名（JSON `type_name` / `vod_type`）。
+  ///
+  /// 列表分类接口与详情接口返回的分类名，用于「猜你喜欢」同类匹配
+  /// （对齐 iOS `VodItem.vodTypeName`）。缺省 null（普通源不返回时保持 null）。
+  final String? vodTypeName;
 
   /// 可用音质（列表），缺省 `[]`。
   final List<String> availQualities;
@@ -149,6 +156,7 @@ class VodItem {
         engineKey: asLooseString(j['engineKey']),
         metaDuration: _asInt(j['metaDuration']),
         albumName: asLooseString(j['albumName']),
+        vodTypeName: asLooseString(j['type_name']) ?? asLooseString(j['vod_type']),
         availQualities: (j['availQualities'] as List?)
                 ?.map((e) => e.toString())
                 .toList() ??
@@ -175,6 +183,7 @@ class VodItem {
         engineKey: key,
         metaDuration: metaDuration,
         albumName: albumName,
+        vodTypeName: vodTypeName,
         availQualities: availQualities,
         musicPlatform: musicPlatform,
         lxMusicInfo: lxMusicInfo,
@@ -199,11 +208,40 @@ class VodItem {
         engineKey: engineKey,
         metaDuration: metaDuration,
         albumName: albumName,
+        vodTypeName: vodTypeName,
         availQualities: availQualities,
         musicPlatform: musicPlatform,
         lxMusicInfo: lxMusicInfo,
         musicEntryType: musicEntryType,
       );
+
+  /// 复制并回填 [vodTypeName]（列表接口未给类型时由调用方补写）。
+  VodItem withVodTypeName(String? typeName) {
+    final String? v = (typeName ?? '').trim();
+    if (v.isEmpty) return this;
+    return VodItem(
+      vodId: vodId,
+      vodName: vodName,
+      vodPic: vodPic,
+      vodRemarks: vodRemarks,
+      vodYear: vodYear,
+      vodArea: vodArea,
+      vodDirector: vodDirector,
+      vodActor: vodActor,
+      vodContent: vodContent,
+      vodPlayFrom: vodPlayFrom,
+      vodPlayUrl: vodPlayUrl,
+      customHeaders: customHeaders,
+      engineKey: engineKey,
+      metaDuration: metaDuration,
+      albumName: albumName,
+      vodTypeName: v,
+      availQualities: availQualities,
+      musicPlatform: musicPlatform,
+      lxMusicInfo: lxMusicInfo,
+      musicEntryType: musicEntryType,
+    );
+  }
 
   Map<String, Object?> toJson() => <String, Object?>{
         'vod_id': vodId,
@@ -221,6 +259,7 @@ class VodItem {
         if (engineKey != null) 'engineKey': engineKey,
         if (metaDuration != null) 'metaDuration': metaDuration,
         if (albumName != null) 'albumName': albumName,
+        if (vodTypeName != null) 'vod_type': vodTypeName,
         'availQualities': availQualities,
         if (musicPlatform != null) 'musicPlatform': musicPlatform,
         if (lxMusicInfo != null) 'lxMusicInfo': lxMusicInfo,
