@@ -12,6 +12,7 @@ import '../../../domain/entities/player/player.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/platform_async_image.dart';
 import '../player/player_page.dart';
 import 'mdtv_controller.dart';
@@ -120,69 +121,72 @@ class _MdtvVideoDetailPageState extends State<MdtvVideoDetailPage> {
     final MdtvVideoItem video = widget.video;
     return Scaffold(
       appBar: AppBar(title: const Text('视频详情')),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: VboxSpacing.xxl),
-        children: <Widget>[
-          _cover(scheme),
-          Padding(
-            padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                const SizedBox(height: VboxSpacing.md),
-                Text(
-                  video.title,
-                  style: TextStyle(
-                    fontSize: VboxTypography.s18,
-                    fontWeight: FontWeight.w700,
-                    color: scheme.onSurface,
-                  ),
-                ),
-                const SizedBox(height: VboxSpacing.sm),
-                _infoRow(scheme, video),
-                if (video.tags.isNotEmpty) ...<Widget>[
+      body: RemoteScrollable(
+        axis: Axis.vertical,
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: VboxSpacing.xxl),
+          children: <Widget>[
+            _cover(scheme),
+            Padding(
+              padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
                   const SizedBox(height: VboxSpacing.md),
-                  _tagRow(scheme, video.tags),
-                ],
-                const SizedBox(height: VboxSpacing.md),
-                const Divider(height: 1),
-                if (_loading) ...<Widget>[
-                  const SizedBox(height: VboxSpacing.xl),
-                  const Center(child: CircularProgressIndicator()),
-                ] else if (_detail != null &&
-                    _detail!.description.isNotEmpty) ...<Widget>[
-                  const SizedBox(height: VboxSpacing.lg),
                   Text(
-                    '简介',
+                    video.title,
                     style: TextStyle(
-                      fontSize: VboxTypography.s15,
-                      fontWeight: FontWeight.w600,
+                      fontSize: VboxTypography.s18,
+                      fontWeight: FontWeight.w700,
                       color: scheme.onSurface,
                     ),
                   ),
                   const SizedBox(height: VboxSpacing.sm),
-                  Text(
-                    _detail!.description,
-                    style: TextStyle(
-                      fontSize: VboxTypography.s14,
-                      height: 1.5,
-                      color: scheme.onSurfaceVariant,
+                  _infoRow(scheme, video),
+                  if (video.tags.isNotEmpty) ...<Widget>[
+                    const SizedBox(height: VboxSpacing.md),
+                    _tagRow(scheme, video.tags),
+                  ],
+                  const SizedBox(height: VboxSpacing.md),
+                  const Divider(height: 1),
+                  if (_loading) ...<Widget>[
+                    const SizedBox(height: VboxSpacing.xl),
+                    const Center(child: CircularProgressIndicator()),
+                  ] else if (_detail != null &&
+                      _detail!.description.isNotEmpty) ...<Widget>[
+                    const SizedBox(height: VboxSpacing.lg),
+                    Text(
+                      '简介',
+                      style: TextStyle(
+                        fontSize: VboxTypography.s15,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onSurface,
+                      ),
                     ),
-                  ),
-                ] else if (_error != null) ...<Widget>[
-                  const SizedBox(height: VboxSpacing.lg),
-                  Text(
-                    '加载失败：$_error',
-                    style: TextStyle(
-                      fontSize: VboxTypography.s14,
-                      color: scheme.error,
+                    const SizedBox(height: VboxSpacing.sm),
+                    Text(
+                      _detail!.description,
+                      style: TextStyle(
+                        fontSize: VboxTypography.s14,
+                        height: 1.5,
+                        color: scheme.onSurfaceVariant,
+                      ),
                     ),
-                  ),
+                  ] else if (_error != null) ...<Widget>[
+                    const SizedBox(height: VboxSpacing.lg),
+                    Text(
+                      '加载失败：$_error',
+                      style: TextStyle(
+                        fontSize: VboxTypography.s14,
+                        color: scheme.error,
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -191,8 +195,11 @@ class _MdtvVideoDetailPageState extends State<MdtvVideoDetailPage> {
     final String coverUrl = widget.controller.imageURL(widget.video.cover);
     return AspectRatio(
       aspectRatio: 16 / 9,
-      child: GestureDetector(
+      child: FocusableTap(
         onTap: _play,
+        borderRadius: BorderRadius.circular(VboxRadii.card),
+        semanticLabel: '播放',
+        scaleOnFocus: 1.03,
         child: Stack(
           fit: StackFit.expand,
           children: <Widget>[
