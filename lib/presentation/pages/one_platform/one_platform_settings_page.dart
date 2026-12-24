@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
 import '../../widgets/input/input.dart';
@@ -77,7 +78,9 @@ class _OnePlatformSettingsPageState extends State<OnePlatformSettingsPage> {
           final bool registered = _controller.isRegistered;
           final bool manualDirty = _tokenInput.text.isNotEmpty ||
               _userKeyInput.text.isNotEmpty;
-          return ListView(
+          return RemoteScrollable(
+            axis: Axis.vertical,
+            child: ListView(
             children: <Widget>[
               _header(scheme, '设备注册（游客模式）'),
               ListTile(
@@ -117,20 +120,23 @@ class _OnePlatformSettingsPageState extends State<OnePlatformSettingsPage> {
                   value: _prefix(_controller.userKey, 16),
                 ),
               ],
-              ListTile(
-                leading: Icon(Icons.refresh, color: scheme.primary),
-                title: Text(
-                  registered ? '重新注册' : '立即注册',
-                  style: TextStyle(color: scheme.primary),
+              FocusRing(
+                radius: BorderRadius.circular(VboxRadii.r8),
+                child: ListTile(
+                  leading: Icon(Icons.refresh, color: scheme.primary),
+                  title: Text(
+                    registered ? '重新注册' : '立即注册',
+                    style: TextStyle(color: scheme.primary),
+                  ),
+                  trailing: _refreshing
+                      ? const SizedBox(
+                          width: VboxTypography.s18,
+                          height: VboxTypography.s18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : null,
+                  onTap: _refreshing ? null : _register,
                 ),
-                trailing: _refreshing
-                    ? const SizedBox(
-                        width: VboxTypography.s18,
-                        height: VboxTypography.s18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : null,
-                onTap: _refreshing ? null : _register,
               ),
               _footer(scheme, '首次进入自动注册游客账号，无需手动配置'),
               _header(scheme, '手动配置'),
@@ -167,11 +173,14 @@ class _OnePlatformSettingsPageState extends State<OnePlatformSettingsPage> {
                 const SizedBox(height: VboxSpacing.md),
                 Padding(
                   padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: _save,
-                      child: const Text('保存手动配置'),
+                  child: FocusRing(
+                    radius: BorderRadius.circular(VboxRadii.r8),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: _save,
+                        child: const Text('保存手动配置'),
+                      ),
                     ),
                   ),
                 ),
@@ -219,6 +228,7 @@ class _OnePlatformSettingsPageState extends State<OnePlatformSettingsPage> {
               ),
               const SizedBox(height: VboxSpacing.xxl),
             ],
+          ),
           );
         },
       ),
