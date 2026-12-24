@@ -25,10 +25,12 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../../data/datasources/local/source_governance_store.dart';
 import '../../../domain/entities/source/source_governance.dart';
 import '../../theme/theme.dart';
+import '../../ui_mode/ui_mode.dart';
 import '../../widgets/input/input.dart';
 import '../../widgets/vbox/vbox_toast.dart';
 
@@ -50,6 +52,16 @@ class _ParserManagePageState extends State<ParserManagePage> {
 
   SourceGovernanceStore get _store =>
       widget.store ?? SourceGovernanceStore.instance;
+
+  /// 是否遥控模态（宿主未注入 UiFormController 时按触摸处理）。
+  bool get _isRemote {
+    try {
+      return Provider.of<UiFormController>(context, listen: false).modality ==
+          InputModality.remote;
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   void initState() {
@@ -199,6 +211,7 @@ class _ParserManagePageState extends State<ParserManagePage> {
   /// 添加卡片（对齐 iOS L3394-L3437）。
   Widget _buildAddCard(BuildContext context) {
     final ThemeData theme = Theme.of(context);
+    final bool remote = _isRemote;
     return Container(
       margin: const EdgeInsets.fromLTRB(
         VboxSpacing.lg,
@@ -223,7 +236,14 @@ class _ParserManagePageState extends State<ParserManagePage> {
             ),
           ),
           const SizedBox(height: VboxSpacing.lg),
-          _field(theme, label: '解析器名称', controller: _name, hint: '如：777 解析'),
+          _field(
+            theme,
+            label: '解析器名称',
+            controller: _name,
+            hint: '如：777 解析',
+            autofocus: remote,
+            onSubmitted: (_) => FocusScope.of(context).nextFocus(),
+          ),
           const SizedBox(height: VboxSpacing.lg),
           _field(
             theme,
@@ -231,6 +251,7 @@ class _ParserManagePageState extends State<ParserManagePage> {
             controller: _url,
             hint: 'https://jx.xxx.com/player/?url=',
             url: true,
+            onSubmitted: (_) => unawaited(_add()),
           ),
           const SizedBox(height: VboxSpacing.lg),
           ValueListenableBuilder<TextEditingValue>(
@@ -259,30 +280,33 @@ class _ParserManagePageState extends State<ParserManagePage> {
       child: Material(
         color: VboxColors.skinPrimaryRose,
         borderRadius: VboxRadii.card,
-        child: InkWell(
-          borderRadius: VboxRadii.card,
-          onTap: disabled ? null : () => unawaited(_add()),
-          child: const Padding(
-            padding: EdgeInsets.symmetric(vertical: VboxSpacing.md),
-            child: Center(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Icon(
-                    Icons.add_circle,
-                    size: VboxTypography.s16,
-                    color: Colors.white,
-                  ),
-                  SizedBox(width: VboxSpacing.sm),
-                  Text(
-                    '添加解析器',
-                    style: TextStyle(
-                      fontSize: VboxTypography.s15,
-                      fontWeight: FontWeight.w500,
+        child: FocusRing(
+          radius: BorderRadius.circular(VboxRadii.r8),
+          child: InkWell(
+            borderRadius: VboxRadii.card,
+            onTap: disabled ? null : () => unawaited(_add()),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: VboxSpacing.md),
+              child: Center(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(
+                      Icons.add_circle,
+                      size: VboxTypography.s16,
                       color: Colors.white,
                     ),
-                  ),
-                ],
+                    SizedBox(width: VboxSpacing.sm),
+                    Text(
+                      '添加解析器',
+                      style: TextStyle(
+                        fontSize: VboxTypography.s15,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -297,6 +321,8 @@ class _ParserManagePageState extends State<ParserManagePage> {
     required TextEditingController controller,
     required String hint,
     bool url = false,
+    bool autofocus = false,
+    ValueChanged<String>? onSubmitted,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -317,6 +343,8 @@ class _ParserManagePageState extends State<ParserManagePage> {
           keyboardType: url ? TextInputType.url : TextInputType.text,
           textInputAction: url ? TextInputAction.done : TextInputAction.next,
           hintText: hint,
+          autofocus: autofocus,
+          onSubmitted: onSubmitted,
           style: TextStyle(
             fontSize: url ? VboxTypography.s12 : VboxTypography.s13,
           ),
