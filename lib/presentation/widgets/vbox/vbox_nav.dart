@@ -11,8 +11,10 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../theme/tokens/colors.dart';
+import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/typography.dart';
 import '../../theme/vbox_haptics.dart';
+import '../input/input.dart';
 
 /// 导航项（共享模型，供底栏复用）。
 class VboxNavItem {
@@ -130,40 +132,41 @@ class VboxBottomNav extends StatelessWidget {
     final VboxNavItem item = items[index];
     final Color color = selected ? colors.active : colors.inactive;
 
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: item.label,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        // E5-2 触感补点：Tab 切换 selection（对齐 iOS 底栏 tab 切换）。
-        onTap: () {
-          VboxHaptics.selection();
-          onSelected(index);
-        },
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 3),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(
-                selected ? (item.selectedIcon ?? item.icon) : item.icon,
-                size: VboxTypography.s18,
+    // P0-1：Tab 必须可聚焦（原 GestureDetector 只认触摸 → 遥控到不了底栏）。
+    // FocusableTap：自带焦点 + 主题主色描边 + ActivateIntent（OK/Enter）触发，
+    // 触摸仍走 onTap；遥控模态下再放大 1.05 倍（TvFocusStyle.scale）。
+    return FocusableTap(
+      onTap: () {
+        VboxHaptics.selection();
+        onSelected(index);
+      },
+      borderRadius: BorderRadius.circular(VboxRadii.r8),
+      semanticLabel: item.label,
+      semanticSelected: selected,
+      strokeWidth: TvFocusStyle.stroke,
+      scaleOnFocus: TvFocusStyle.scale,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(
+              selected ? (item.selectedIcon ?? item.icon) : item.icon,
+              size: VboxTypography.s18,
+              color: color,
+            ),
+            const SizedBox(height: 1),
+            Text(
+              item.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: VboxTypography.s10,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                 color: color,
               ),
-              const SizedBox(height: 1),
-              Text(
-                item.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: VboxTypography.s10,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                  color: color,
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
