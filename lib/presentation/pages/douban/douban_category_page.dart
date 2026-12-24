@@ -18,6 +18,7 @@ import '../../theme/tokens/typography.dart';
 import '../../ui_mode/ui_mode.dart';
 import '../../widgets/adaptive/responsive_grid.dart';
 import '../../widgets/vbox/vbox.dart';
+import '../../widgets/input/input.dart';
 import '../search/search_page.dart';
 import 'douban_widgets.dart';
 
@@ -226,13 +227,15 @@ class _DoubanCategoryPageState extends State<DoubanCategoryPage> {
             DoubanCategory.all.firstWhere((DoubanCategory c) => c.name == name),
           ),
         ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: VboxSpacing.symmetric(
-            horizontal: VboxSpacing.lg,
-            vertical: VboxSpacing.sm,
-          ),
-          child: Row(
+        RemoteScrollable(
+          axis: Axis.horizontal,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: VboxSpacing.symmetric(
+              horizontal: VboxSpacing.lg,
+              vertical: VboxSpacing.sm,
+            ),
+            child: Row(
             children: <Widget>[
               _FilterDimensionChip(
                 dimension: '排序',
@@ -272,6 +275,7 @@ class _DoubanCategoryPageState extends State<DoubanCategoryPage> {
                 ),
               ],
             ],
+          ),
           ),
         ),
       ],
@@ -368,7 +372,10 @@ class _DoubanCategoryPageState extends State<DoubanCategoryPage> {
             (availWidth - spacing * (columns - 1)) / columns;
         final double cellExtent = cellWidth * 1.5 + 44;
 
-        return GridView.builder(
+        return RemoteScrollable(
+          axis: Axis.vertical,
+          controller: _scroll,
+          child: GridView.builder(
           controller: _scroll,
           padding: const EdgeInsets.fromLTRB(
               paddingH, VboxSpacing.sm, paddingH, VboxSpacing.lg),
@@ -389,6 +396,7 @@ class _DoubanCategoryPageState extends State<DoubanCategoryPage> {
             );
           },
         );
+        );
       },
     );
   }
@@ -408,24 +416,30 @@ class _PillRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: VboxSpacing.symmetric(
-        horizontal: VboxSpacing.lg,
-        vertical: VboxSpacing.xs,
-      ),
-      child: Row(
+    return RemoteScrollable(
+      axis: Axis.horizontal,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: VboxSpacing.symmetric(
+          horizontal: VboxSpacing.lg,
+          vertical: VboxSpacing.xs,
+        ),
+        child: Row(
         children: <Widget>[
           for (int i = 0; i < values.length; i++) ...<Widget>[
             if (i > 0) const SizedBox(width: VboxSpacing.sm),
-            VboxChip(
-              label: values[i],
-              dense: true,
-              selected: values[i] == selected,
-              onTap: () => onTap(values[i]),
+            FocusRing(
+              radius: BorderRadius.circular(VboxRadii.r16),
+              child: VboxChip(
+                label: values[i],
+                dense: true,
+                selected: values[i] == selected,
+                onTap: () => onTap(values[i]),
+              ),
             ),
           ],
         ],
+      ),
       ),
     );
   }
@@ -449,10 +463,12 @@ class _FilterDimensionChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(VboxRadii.capsule),
-      child: Container(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.capsule),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(VboxRadii.capsule),
+        child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
           color: _active
@@ -479,6 +495,7 @@ class _FilterDimensionChip extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -528,13 +545,17 @@ class _DimensionPickerSheet extends StatelessWidget {
               ),
             ),
             Flexible(
-              child: ListView.builder(
+              child: RemoteScrollable(
+                axis: Axis.vertical,
+                child: ListView.builder(
                 shrinkWrap: true,
                 itemCount: values.length,
                 itemBuilder: (BuildContext context, int index) {
                   final String value = values[index];
                   final bool current = value == selected;
-                  return ListTile(
+                  return FocusRing(
+                    radius: BorderRadius.circular(VboxRadii.r8),
+                    child: ListTile(
                     dense: true,
                     title: Text(
                       value,
@@ -551,7 +572,9 @@ class _DimensionPickerSheet extends StatelessWidget {
                         : null,
                     onTap: () => Navigator.of(context).pop(value),
                   );
+                  );
                 },
+              ),
               ),
             ),
           ],
