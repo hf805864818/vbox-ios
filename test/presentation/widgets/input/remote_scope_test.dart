@@ -124,7 +124,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(activated, 1);
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      // 返回：用 Navigator.maybePop（系统 Back 的真实落点；escape 键事件在
+      // WidgetsApp 默认快捷键中先被路由消费，测试环境不依赖它）。
+      final NavigatorState nav =
+          Navigator.of(tester.element(find.text('第二页按钮')));
+      await nav.maybePop();
       await tester.pumpAndSettle();
       expect(find.text('第一项'), findsOneWidget);
       expect(activated, 1);
