@@ -10,6 +10,7 @@ import '../../../domain/entities/one_platform/one_platform.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/platform_async_image.dart';
 import 'one_platform_controller.dart';
 import 'one_platform_widgets.dart';
@@ -62,7 +63,9 @@ class _OnePlatformAlbumDetailPageState
     final OneAlbum album = widget.album;
     return Scaffold(
       appBar: AppBar(title: const Text('专辑详情')),
-      body: ListView(
+      body: RemoteScrollable(
+        axis: Axis.vertical,
+        child: ListView(
         padding: const EdgeInsets.only(bottom: VboxSpacing.xxl),
         children: <Widget>[
           Padding(
@@ -156,39 +159,43 @@ class _OnePlatformAlbumDetailPageState
           else if (_chapters.isEmpty)
             const OneEmptyHint(text: '暂无章节')
           else
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 4,
-                mainAxisSpacing: VboxSpacing.sm,
-                crossAxisSpacing: VboxSpacing.sm,
-                childAspectRatio: 2.4,
-              ),
-              itemCount: _chapters.length,
-              itemBuilder: (BuildContext context, int index) {
-                final OneChapter chap = _chapters[index];
-                return Container(
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: scheme.onSurfaceVariant.withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(VboxRadii.r6),
-                  ),
-                  padding: VboxSpacing.symmetric(vertical: VboxSpacing.sm),
-                  child: Text(
-                    chap.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: VboxTypography.s12,
-                      color: chap.isPaid ? Colors.orange : scheme.onSurface,
+            RemoteScrollable(
+              axis: Axis.vertical,
+              child: GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 4,
+                  mainAxisSpacing: VboxSpacing.sm,
+                  crossAxisSpacing: VboxSpacing.sm,
+                  childAspectRatio: 2.4,
+                ),
+                itemCount: _chapters.length,
+                itemBuilder: (BuildContext context, int index) {
+                  final OneChapter chap = _chapters[index];
+                  return Container(
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: scheme.onSurfaceVariant.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(VboxRadii.r6),
                     ),
-                  ),
-                );
-              },
+                    padding: VboxSpacing.symmetric(vertical: VboxSpacing.sm),
+                    child: Text(
+                      chap.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: VboxTypography.s12,
+                        color: chap.isPaid ? Colors.orange : scheme.onSurface,
+                      ),
+                    ),
+                  );
+                },
+              ),
             ),
         ],
+      ),
       ),
     );
   }
