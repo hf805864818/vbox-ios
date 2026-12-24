@@ -16,6 +16,7 @@ import '../../../theme/tokens/colors.dart';
 import '../../../theme/tokens/radii.dart';
 import '../../../theme/tokens/spacing.dart';
 import '../../../theme/tokens/typography.dart';
+import '../../input/input.dart';
 import '../player_controls_controller.dart';
 
 /// 工具快捷菜单面板（紧凑竖条，对齐 iOS `ToolsQuickMenuV2`）。
@@ -47,13 +48,16 @@ class ToolsQuickMenuPanel extends StatelessWidget {
       child: SizedBox(
         width: 135,
         child: SingleChildScrollView(
-          child: Column(
+          child: RemoteScrollable(
+            axis: Axis.vertical,
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               // ── 4 个跳转项（对齐 iOS 同序：长按倍速 → 搜索弹幕 → 加载字幕 → 片头片尾）──
               _MenuJumpRow(
                 icon: Icons.speed_rounded,
                 label: '长按倍速',
+                autofocus: true,
                 onTap: controller.openLongPressSpeedSettings,
               ),
               const _ThinDivider(),
@@ -114,6 +118,7 @@ class ToolsQuickMenuPanel extends StatelessWidget {
                     : controller.setDebugOverlay,
               ),
             ],
+            ),
           ),
         ),
       ),
@@ -140,18 +145,21 @@ class _MenuJumpRow extends StatelessWidget {
     required this.icon,
     required this.label,
     this.onTap,
+    this.autofocus = false,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
     final bool enabled = onTap != null;
     final Color color = enabled ? Colors.white : Colors.white38;
-    return InkWell(
+    final Widget row = InkWell(
       onTap: onTap,
+      autofocus: autofocus,
       child: SizedBox(
         height: 38,
         child: Padding(
@@ -179,6 +187,7 @@ class _MenuJumpRow extends StatelessWidget {
         ),
       ),
     );
+    return maybePanelFocusRing(context, row);
   }
 }
 
@@ -200,7 +209,7 @@ class _MenuToggleRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final bool enabled = onChanged != null;
     final Color color = enabled ? Colors.white : Colors.white38;
-    return SizedBox(
+    final Widget row = SizedBox(
       height: 38,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: VboxSpacing.sm),
@@ -242,5 +251,6 @@ class _MenuToggleRow extends StatelessWidget {
         ),
       ),
     );
+    return maybePanelFocusRing(context, row);
   }
 }
