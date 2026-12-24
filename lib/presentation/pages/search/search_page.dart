@@ -37,6 +37,8 @@ import '../../widgets/platform_async_image.dart';
 import '../../widgets/skeleton_shimmer.dart';
 import '../../widgets/vbox/vbox.dart';
 import '../douban/douban_ranking_page.dart';
+import '../../widgets/input/remote_scrollable.dart';
+import '../../widgets/input/input.dart';
 
 /// 搜索页。
 class SearchPage extends StatefulWidget {
@@ -814,15 +816,20 @@ class _SearchPageState extends State<SearchPage> {
             valueListenable: _controller,
             builder: (BuildContext context, TextEditingValue value, _) {
               if (value.text.isEmpty) return const SizedBox.shrink();
-              return GestureDetector(
+              return FocusableTap(
                 onTap: () {
                   _controller.clear();
                   _backToEmpty();
                 },
-                child: Icon(
-                  Icons.close,
-                  size: VboxTypography.s14,
-                  color: scheme.outline,
+                borderRadius: BorderRadius.circular(VboxRadii.r4),
+                semanticLabel: '清空搜索框',
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(
+                    Icons.close,
+                    size: VboxTypography.s14,
+                    color: scheme.outline,
+                  ),
                 ),
               );
             },
@@ -925,8 +932,11 @@ class _SearchPageState extends State<SearchPage> {
               ),
               const SizedBox(width: VboxSpacing.md),
             ],
-            GestureDetector(
+            FocusableTap(
               onTap: () => _selectDoubanTab(i),
+              borderRadius: BorderRadius.circular(VboxRadii.r8),
+              semanticLabel: _doubanTabs[i].$1,
+              scaleOnFocus: 1.03,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
