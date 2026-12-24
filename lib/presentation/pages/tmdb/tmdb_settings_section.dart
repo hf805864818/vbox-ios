@@ -24,6 +24,7 @@ import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
 import '../../widgets/vbox/vbox.dart';
+import '../../widgets/input/input.dart';
 
 /// TMDB 设置分区（消费 [TmdbConfigStore]，配置热改即时落盘）。
 class TmdbSettingsSection extends StatefulWidget {
@@ -133,11 +134,14 @@ class _TmdbSettingsSectionState extends State<TmdbSettingsSection> {
               ),
             ),
             const SizedBox(height: VboxSpacing.sm),
-            TextField(
+            RemoteTextField(
               controller: controller,
               autocorrect: false,
-              textCapitalization: TextCapitalization.none,
               keyboardType: keyboardType,
+              textInputAction: keyboardType == TextInputType.url
+                  ? TextInputAction.done
+                  : TextInputAction.next,
+              hintText: hint,
               onChanged: onChanged,
               style: TextStyle(
                 fontSize: VboxTypography.s15,
