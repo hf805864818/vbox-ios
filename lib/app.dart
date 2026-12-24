@@ -708,6 +708,28 @@ class _RootRouter extends StatelessWidget {
       themeMode: themeMode,
       // A5：全端统一 iOS 回弹滚动（BouncingScrollPhysics + 无辉光过卷）。
       scrollBehavior: const VboxScrollBehavior(),
+      // TV 遥控：builder 位于 Navigator 之上，覆盖所有 push 路由与弹层
+      // （RemoteScope 全局键位 + 十英尺缩放 + 首焦兜底；仅 remote 模态生效）。
+      builder: (BuildContext context, Widget? child) {
+        final Widget? content = child;
+        if (content == null) return const SizedBox.shrink();
+        return RemoteAutoFocus(
+          child: Builder(
+            builder: (BuildContext ctx) {
+              bool remote;
+              try {
+                remote = Provider.of<UiFormController>(ctx, listen: false)
+                        .modality ==
+                    InputModality.remote;
+              } catch (_) {
+                remote = false;
+              }
+              final Widget scoped = RemoteScope(child: content);
+              return remote ? TenFootScaler(child: scoped) : scoped;
+            },
+          ),
+        );
+      },
       // L-壳1/L-壳2：品牌闪屏门控包裹首页外壳（3.5s 最短展示 + 数据就绪 + 10s 兜底）。
       home: StartupGate(
         onStartup: onStartup,
