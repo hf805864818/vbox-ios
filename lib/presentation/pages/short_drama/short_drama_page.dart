@@ -597,7 +597,7 @@ class _ShortDramaPageState extends State<ShortDramaPage> {
             return FallInCard(
               // 掉落入场（对齐 iOS DramaCardView fallDelay = index % 3 * 0.12）。
               delay: (index % 3) * 0.12,
-              child: _DramaCard(vod: vod, onTap: () => _openDetail(vod)),
+              child: ShortDramaCard(vod: vod, onTap: () => _openDetail(vod)),
             );
           },
         );
@@ -627,8 +627,8 @@ class _ShortDramaPageState extends State<ShortDramaPage> {
 /// 对齐 iOS `DramaCardView`：封面 2/3、圆角 8、备注角标右下角黑底
 /// （剥去「xx · 」前缀，字号 10 semibold 圆角 4）、标题 13pt medium、
 /// 副标题仅备注（iOS 无来源行）、整卡掉落入场动效（同豆瓣分类网格）。
-class _DramaCard extends StatelessWidget {
-  const _DramaCard({required this.vod, this.onTap});
+class ShortDramaCard extends StatelessWidget {
+  const ShortDramaCard({required this.vod, this.onTap});
 
   final VodItem vod;
   final VoidCallback? onTap;
