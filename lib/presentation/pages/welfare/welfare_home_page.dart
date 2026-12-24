@@ -43,6 +43,7 @@ import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
 import '../../theme/vbox_haptics.dart';
+import '../../ui_mode/ui_mode.dart';
 import '../../welfare/welfare_platform_controller.dart';
 import '../../welfare/welfare_platform_router.dart';
 import '../../widgets/vbox/vbox.dart';
@@ -118,12 +119,23 @@ class _WelfareHomePageState extends State<WelfareHomePage>
       WelfarePlatformCategory.fromKey(_tab.name) ??
       WelfarePlatformCategory.video;
 
+  /// 当前是否遥控模态（宿主未注入 [UiFormController] 时按触摸处理）。
+  bool _isRemote(BuildContext context) {
+    try {
+      return Provider.of<UiFormController>(context, listen: true).modality ==
+          InputModality.remote;
+    } catch (_) {
+      return false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final WelfarePlatformController controller =
         context.watch<WelfarePlatformController>();
     final List<WelfarePlatform> platforms =
         _currentOrderedPlatforms(_category, controller.platformsIn(_category));
+    final bool remote = _isRemote(context);
 
     return Scaffold(
       appBar: AppBar(
@@ -147,6 +159,38 @@ class _WelfareHomePageState extends State<WelfareHomePage>
           ),
           // 编辑模式提示条（对齐 iOS `editModeBar`）。
           if (_isEditMode) _buildEditModeBar(),
+          // 遥控排序入口（仅 remote 模态显示；触摸端保持原版式，长按卡片进入）。
+          if (remote && platforms.isNotEmpty && !_isEditMode)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                VboxSpacing.lg,
+                0,
+                VboxSpacing.lg,
+                VboxSpacing.sm,
+              ),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: FocusableTap(
+                  onTap: _enterEditMode,
+                  borderRadius: BorderRadius.circular(VboxRadii.r8),
+                  semanticLabel: '进入编辑排序',
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: VboxSpacing.sm,
+                      vertical: VboxSpacing.xs,
+                    ),
+                    child: Text(
+                      '编辑排序',
+                      style: TextStyle(
+                        fontSize: VboxTypography.s14,
+                        fontWeight: FontWeight.w600,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           Expanded(child: _content(controller, platforms)),
         ],
       ),
@@ -305,6 +349,18 @@ class _WelfareHomePageState extends State<WelfareHomePage>
     setState(() => _ordered[category] = list);
   }
 
+  /// 遥控排序：OK 键把当前卡片与下一张交换（最后一张与第一张交换），
+  /// 只改数据顺序；触摸端的「长按拖拽」仍走 `_SortablePlatformGrid` 原逻辑。
+  void _moveByRemote(
+    int index,
+    List<WelfarePlatform> fallback,
+  ) {
+    final int count = fallback.length;
+    if (count < 2) return;
+    VboxHaptics.selection();
+    _movePlatform(_category, index, (index + 1) % count, fallback);
+  }
+
   // ─────────────── 边缘自动滚动（对齐 iOS `handleEdgeProximity`） ───────────────
 
   /// direction：-1 上 / 0 停 / 1 下；绝对值 = 速度因子（0.3 ~ 1.0）。
@@ -347,6 +403,7 @@ class _WelfareHomePageState extends State<WelfareHomePage>
           platforms: platforms,
           onMove: (int from, int to) =>
               _movePlatform(_category, from, to, platforms),
+          onRemoteMove: (int index) => _moveByRemote(index, platforms),
           onEdgeProximity: _handleEdgeProximity,
         );
       }
@@ -614,12 +671,15 @@ class _SortablePlatformGrid extends StatefulWidget {
     required this.controller,
     required this.platforms,
     required this.onMove,
+    required this.onRemoteMove,
     required this.onEdgeProximity,
   });
 
   final ScrollController controller;
   final List<WelfarePlatform> platforms;
   final void Function(int from, int to) onMove;
+  /// 遥控 OK 排序：把指定 index 的卡片与下一张交换。
+  final ValueChanged<int> onRemoteMove;
   final ValueChanged<double> onEdgeProximity;
 
   @override
@@ -724,6 +784,16 @@ class _SortablePlatformGridState extends State<_SortablePlatformGrid> {
     setState(() => _dragIndex = null);
   }
 
+  /// 当前是否遥控模态（宿主未注入 [UiFormController] 时按触摸处理）。
+  bool _isRemote(BuildContext context) {
+    try {
+      return Provider.of<UiFormController>(context, listen: true).modality ==
+          InputModality.remote;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 统一处理：换位判定 + 边缘自动滚动检测。
   void _reconcileDrag(Offset global) {
     if (_dragIndex == null) return;
@@ -759,6 +829,9 @@ class _SortablePlatformGridState extends State<_SortablePlatformGrid> {
 
   @override
   Widget build(BuildContext context) {
+    // 遥控模态才挂 FocusableTap；触摸端保持原 GestureDetector + 卡片，
+    // 单击行为不变（仅长按拖拽）。
+    final bool remote = _isRemote(context);
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         _updateMetrics(constraints.maxWidth);
@@ -786,6 +859,23 @@ class _SortablePlatformGridState extends State<_SortablePlatformGrid> {
               itemBuilder: (BuildContext context, int index) {
                 // 被拖卡在格内隐藏，浮卡由顶层渲染跟手。
                 if (_dragIndex == index) return const SizedBox.shrink();
+                final WelfarePlatform platform = widget.platforms[index];
+                // 触摸长按拖拽（原逻辑保留在外层）；遥控 OK 换位由内层
+                // FocusableTap 承接，二者互不抢手势（长按 vs 点击/OK）。
+                Widget card = _SortableCard(
+                  platform: platform,
+                  dragging: false,
+                );
+                if (remote) {
+                  final bool canMove = widget.platforms.length > 1;
+                  card = FocusableTap(
+                    onTap: canMove ? () => widget.onRemoteMove(index) : null,
+                    borderRadius: BorderRadius.circular(VboxRadii.r16),
+                    semanticLabel: '编辑 ${platform.name}，确定键与下一张交换位置',
+                    ensureVisible: false,
+                    child: card,
+                  );
+                }
                 return GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onLongPressStart: (LongPressStartDetails d) =>
@@ -794,10 +884,7 @@ class _SortablePlatformGridState extends State<_SortablePlatformGrid> {
                       _onDragMove(d.globalPosition),
                   onLongPressEnd: (LongPressEndDetails _) => _onDragEnd(),
                   onLongPressCancel: _onDragEnd,
-                  child: _SortableCard(
-                    platform: widget.platforms[index],
-                    dragging: false,
-                  ),
+                  child: card,
                 );
               },
               ),
