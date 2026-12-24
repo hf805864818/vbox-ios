@@ -20,6 +20,8 @@ import '../../data/datasources/local/backup_service.dart';
 import '../../data/datasources/remote/node_credential_sync_service.dart';
 import '../../domain/entities/cloud/node_credential_sync.dart';
 import '../../platform/node/node_runtime_manager.dart';
+import '../theme/tokens/radii.dart';
+import 'input/input.dart';
 
 /// 备份 / 还原页。
 class BackupPage extends StatefulWidget {
@@ -266,17 +268,20 @@ class _BackupPageState extends State<BackupPage> {
         ),
         body: _busy
             ? const Center(child: CircularProgressIndicator())
-            : TabBarView(
-                children: <Widget>[_buildExport(), _buildRestore()],
+            : RemoteScrollable(
+                child: TabBarView(
+                  children: <Widget>[_buildExport(), _buildRestore()],
+                ),
               ),
       ),
     );
   }
 
   Widget _buildExport() {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: <Widget>[
+    return RemoteScrollable(
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: <Widget>[
         Text('备份类目', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
         for (final BackupCategory c in BackupCategory.values)
@@ -293,7 +298,7 @@ class _BackupPageState extends State<BackupPage> {
                 : null,
           ),
         const Divider(),
-        TextField(
+        RemoteTextField(
           controller: _exportPassword,
           obscureText: true,
           decoration: const InputDecoration(
@@ -309,7 +314,8 @@ class _BackupPageState extends State<BackupPage> {
           icon: const Icon(Icons.save_alt),
           label: const Text('导出备份'),
         ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -343,23 +349,28 @@ class _BackupPageState extends State<BackupPage> {
         ),
       );
     }
-    return ListView.separated(
-      itemCount: _files.length + 1,
-      separatorBuilder: (BuildContext context, int index) => const Divider(height: 1),
-      itemBuilder: (BuildContext context, int index) {
-        // 首项：选择备份文件（对齐 iOS：弹系统文件选择器，任意位置均可选）。
-        if (index == 0) {
-          return Padding(
+    return RemoteScrollable(
+      child: ListView.separated(
+        itemCount: _files.length + 1,
+        separatorBuilder: (BuildContext context, int index) => const Divider(height: 1),
+        itemBuilder: (BuildContext context, int index) {
+          // 首项：选择备份文件（对齐 iOS：弹系统文件选择器，任意位置均可选）。
+          if (index == 0) {
+            return Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
             child: OutlinedButton.icon(
               onPressed: _busy ? null : _pickAndRestoreFile,
               icon: const Icon(Icons.folder_open),
               label: const Text('选择备份文件'),
             ),
-          );
-        }
-        final BackupFileInfo f = _files[index - 1];
-        return ListTile(
+            );
+          }
+          final BackupFileInfo f = _files[index - 1];
+          return FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r8),
+            strokeWidth: TvFocusStyle.strokeSmall,
+            scaleOnFocus: 1.0,
+            child: ListTile(
           leading: const Icon(Icons.archive_outlined),
           title: Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis),
           subtitle: Text('${_fmtSize(f.sizeBytes)} · ${_fmtTime(f.modifiedAt)}'),
@@ -368,9 +379,11 @@ class _BackupPageState extends State<BackupPage> {
             tooltip: '删除',
             onPressed: _busy ? null : () => _deleteFile(f),
           ),
-          onTap: _busy ? null : () => _restoreFlow(f),
-        );
-      },
+            onTap: _busy ? null : () => _restoreFlow(f),
+          ),
+          );
+        },
+      ),
     );
   }
 
@@ -428,15 +441,16 @@ class _RestoreDialogState extends State<_RestoreDialog> {
       title: const Text('还原备份'),
       content: SizedBox(
         width: 420,
-        child: SingleChildScrollView(
-          child: Column(
+        child: RemoteScrollable(
+          child: SingleChildScrollView(
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Text(widget.file.name,
                   maxLines: 1, overflow: TextOverflow.ellipsis),
               const SizedBox(height: 12),
-              TextField(
+              RemoteTextField(
                 controller: _password,
                 obscureText: true,
                 decoration: const InputDecoration(
@@ -469,6 +483,7 @@ class _RestoreDialogState extends State<_RestoreDialog> {
                   title: Text(c.label),
                 ),
             ],
+            ),
           ),
         ),
       ),
