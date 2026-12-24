@@ -42,6 +42,7 @@ import '../../../domain/services/banana_xjsp_service.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/platform_async_image.dart';
 import 'banana_short_player_page.dart';
 import 'welfare_video_bridge_page.dart';
@@ -98,14 +99,18 @@ class _BananaXjspHomePageState extends State<BananaXjspHomePage> {
           _topTabs(context),
           const Divider(height: 1),
           Expanded(
-            child: PageView(
-              controller: _pageController,
-              onPageChanged: (int index) => setState(() => _tab = index),
-              children: <Widget>[
-                _BananaHomeTab(service: widget.service),
-                _BananaMiniTab(service: widget.service),
-                _BananaActorTab(service: widget.service),
-              ],
+            child: RemoteScrollable(
+              axis: Axis.horizontal,
+              pageController: _pageController,
+              child: PageView(
+                controller: _pageController,
+                onPageChanged: (int index) => setState(() => _tab = index),
+                children: <Widget>[
+                  _BananaHomeTab(service: widget.service),
+                  _BananaMiniTab(service: widget.service),
+                  _BananaActorTab(service: widget.service),
+                ],
+              ),
             ),
           ),
         ],
@@ -126,9 +131,13 @@ class _BananaXjspHomePageState extends State<BananaXjspHomePage> {
         children: <Widget>[
           for (int i = 0; i < _tabs.length; i++)
             Expanded(
-              child: InkWell(
-                onTap: () => _selectTab(i),
-                child: Column(
+              child: FocusRing(
+                radius: BorderRadius.circular(VboxRadii.r8),
+                strokeWidth: TvFocusStyle.strokeSmall,
+                scaleOnFocus: 1.0,
+                child: InkWell(
+                  onTap: () => _selectTab(i),
+                  child: Column(
                   children: <Widget>[
                     Text(
                       _tabs[i],
@@ -153,6 +162,7 @@ class _BananaXjspHomePageState extends State<BananaXjspHomePage> {
                       ),
                     ),
                   ],
+                  ),
                 ),
               ),
             ),
@@ -310,18 +320,24 @@ class _BananaHomeTabState extends State<_BananaHomeTab> {
   /// 横向分类 Tab（对齐 iOS：13，选中 semibold + 主色，h14 / v7）。
   Widget _categoryTabs(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(
-        horizontal: VboxSpacing.md,
-        vertical: VboxSpacing.sm,
-      ),
-      child: Row(
-        children: <Widget>[
-          for (int i = 0; i < _categories.length; i++)
-            Padding(
-              padding: EdgeInsets.only(left: i == 0 ? 0 : VboxSpacing.sm),
-              child: InkWell(
+    return RemoteScrollable(
+      axis: Axis.horizontal,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(
+          horizontal: VboxSpacing.md,
+          vertical: VboxSpacing.sm,
+        ),
+        child: Row(
+          children: <Widget>[
+            for (int i = 0; i < _categories.length; i++)
+              Padding(
+                padding: EdgeInsets.only(left: i == 0 ? 0 : VboxSpacing.sm),
+                child: FocusRing(
+                  radius: BorderRadius.circular(VboxRadii.r8),
+                  strokeWidth: TvFocusStyle.strokeSmall,
+                  scaleOnFocus: 1.0,
+                  child: InkWell(
                 borderRadius: BorderRadius.circular(VboxRadii.r8),
                 onTap: () {
                   if (_selectedIdx == i) return;
@@ -345,9 +361,11 @@ class _BananaHomeTabState extends State<_BananaHomeTab> {
                     ),
                   ),
                 ),
+                ),
               ),
-            ),
-        ],
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -355,21 +373,27 @@ class _BananaHomeTabState extends State<_BananaHomeTab> {
   /// 子分类行（对齐 iOS：12 主色，间距 6，内边距 h12 / bottom 6）。
   Widget _subCategoryRow(BuildContext context, List<FuliCategory> subs) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.only(
-        left: VboxSpacing.md,
-        right: VboxSpacing.md,
-        bottom: 6,
-      ),
-      child: Row(
-        children: <Widget>[
-          for (int i = 0; i < subs.length; i++)
-            Padding(
-              padding: EdgeInsets.only(
-                left: i == 0 ? 0 : VboxSpacing.compact,
-              ),
-              child: InkWell(
+    return RemoteScrollable(
+      axis: Axis.horizontal,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.only(
+          left: VboxSpacing.md,
+          right: VboxSpacing.md,
+          bottom: 6,
+        ),
+        child: Row(
+          children: <Widget>[
+            for (int i = 0; i < subs.length; i++)
+              Padding(
+                padding: EdgeInsets.only(
+                  left: i == 0 ? 0 : VboxSpacing.compact,
+                ),
+                child: FocusRing(
+                  radius: BorderRadius.circular(VboxRadii.r8),
+                  strokeWidth: TvFocusStyle.strokeSmall,
+                  scaleOnFocus: 1.0,
+                  child: InkWell(
                 borderRadius: BorderRadius.circular(VboxRadii.r8),
                 onTap: () => _openSubCategory(subs[i]),
                 child: Padding(
@@ -385,9 +409,11 @@ class _BananaHomeTabState extends State<_BananaHomeTab> {
                     ),
                   ),
                 ),
+                ),
               ),
-            ),
-        ],
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -532,9 +558,10 @@ class _BananaMiniTabState extends State<_BananaMiniTab> {
             ),
           ),
           const SizedBox(height: VboxSpacing.xl),
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
+          FocusableTap(
             onTap: _openPlayer,
+            borderRadius: BorderRadius.circular(VboxRadii.capsule),
+            semanticLabel: '开始浏览',
             child: Container(
               padding: const EdgeInsets.symmetric(
                 horizontal: 40,
@@ -677,7 +704,8 @@ class _BananaActorTabState extends State<_BananaActorTab> {
         ),
       );
     }
-    return GridView.builder(
+    return RemoteScrollable(
+      child: GridView.builder(
       padding: const EdgeInsets.all(VboxSpacing.md),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
@@ -689,8 +717,10 @@ class _BananaActorTabState extends State<_BananaActorTab> {
       itemCount: _actors.length,
       itemBuilder: (BuildContext context, int index) {
         final BananaXjspSpecial sp = _actors[index];
-        return GestureDetector(
+        return FocusableTap(
           onTap: () => _openSpecial(sp),
+          borderRadius: BorderRadius.circular(VboxRadii.r12),
+          semanticLabel: sp.name,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
@@ -744,7 +774,8 @@ class _BananaActorTabState extends State<_BananaActorTab> {
             ],
           ),
         );
-      },
+        },
+      ),
     );
   }
 }
@@ -966,9 +997,10 @@ class _BananaPagedGridState extends State<_BananaPagedGrid> {
         }
         return false;
       },
-      child: CustomScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: <Widget>[
+      child: RemoteScrollable(
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: <Widget>[
           SliverPadding(
             padding: const EdgeInsets.all(VboxSpacing.md),
             sliver: SliverGrid(
@@ -1010,7 +1042,8 @@ class _BananaPagedGridState extends State<_BananaPagedGrid> {
                 ),
               ),
             ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1048,8 +1081,10 @@ class _BananaVideoCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final String label = _bottomLabel;
-    return GestureDetector(
+    return FocusableTap(
       onTap: onTap,
+      borderRadius: BorderRadius.circular(VboxRadii.r10),
+      semanticLabel: video.vodName,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
