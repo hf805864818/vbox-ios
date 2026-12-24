@@ -267,25 +267,30 @@ class _CloudDriveQrLoginSheetState extends State<CloudDriveQrLoginSheet> {
     // 直接渲染 `NodeUcTwoStepLoginView`；内嵌组件自带标题与步骤指示器）。
     if (showSegmented && _nodeMode && widget.driveType == CloudDriveType.uc) {
       return SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(VboxSpacing.lg),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              _segmentedControl(scheme),
-              const SizedBox(height: VboxSpacing.md),
-              CloudDriveUcTwoStepQrSheet(
-                driveType: CloudDriveType.ucNode,
-                gateway: widget.gateway,
-              ),
-            ],
+        child: RemoteScrollable(
+          axis: Axis.vertical,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(VboxSpacing.lg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                _segmentedControl(scheme),
+                const SizedBox(height: VboxSpacing.md),
+                CloudDriveUcTwoStepQrSheet(
+                  driveType: CloudDriveType.ucNode,
+                  gateway: widget.gateway,
+                ),
+              ],
+            ),
           ),
         ),
       );
     }
     final CloudDriveLoginPhase phase = _controller.phase;
     return SafeArea(
-      child: SingleChildScrollView(
+      child: RemoteScrollable(
+        axis: Axis.vertical,
+        child: SingleChildScrollView(
         padding: const EdgeInsets.all(VboxSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -324,6 +329,7 @@ class _CloudDriveQrLoginSheetState extends State<CloudDriveQrLoginSheet> {
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -571,7 +577,9 @@ class _CloudDriveUcTwoStepQrSheetState
     final CloudDriveLoginPhase phase =
         c?.phase ?? CloudDriveLoginPhase.loading;
     return SafeArea(
-      child: SingleChildScrollView(
+      child: RemoteScrollable(
+        axis: Axis.vertical,
+        child: SingleChildScrollView(
         padding: const EdgeInsets.all(VboxSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -605,6 +613,7 @@ class _CloudDriveUcTwoStepQrSheetState
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -908,7 +917,9 @@ class _CloudDriveUcTvAuthSheetState extends State<CloudDriveUcTvAuthSheet> {
             }
           }();
     return SafeArea(
-      child: SingleChildScrollView(
+      child: RemoteScrollable(
+        axis: Axis.vertical,
+        child: SingleChildScrollView(
         padding: const EdgeInsets.all(VboxSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1040,6 +1051,7 @@ class _CloudDriveUcTvAuthSheetState extends State<CloudDriveUcTvAuthSheet> {
           ],
         ),
       ),
+      ),
     );
   }
 }
@@ -1134,7 +1146,9 @@ class _CloudDriveSmsLoginSheetState extends State<CloudDriveSmsLoginSheet> {
         padding: EdgeInsets.only(
           bottom: MediaQuery.of(context).viewInsets.bottom,
         ),
-        child: SingleChildScrollView(
+        child: RemoteScrollable(
+          axis: Axis.vertical,
+          child: SingleChildScrollView(
           padding: const EdgeInsets.all(VboxSpacing.lg),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1175,6 +1189,7 @@ class _CloudDriveSmsLoginSheetState extends State<CloudDriveSmsLoginSheet> {
               ),
             ],
           ),
+        ),
         ),
       ),
     );
@@ -1408,7 +1423,9 @@ class _CloudDriveAccountLoginSheetState
         padding: EdgeInsets.only(
           bottom: MediaQuery.of(context).viewInsets.bottom,
         ),
-        child: SingleChildScrollView(
+        child: RemoteScrollable(
+          axis: Axis.vertical,
+          child: SingleChildScrollView(
           padding: const EdgeInsets.all(VboxSpacing.lg),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1451,6 +1468,7 @@ class _CloudDriveAccountLoginSheetState
               ),
             ],
           ),
+        ),
         ),
       ),
     );
@@ -1513,7 +1531,9 @@ class _CloudDriveAccountLoginSheetState
   /// 图形验证码图（点击刷新，对齐 iOS 点击 `fetchVerify`）。
   Widget _captchaButton(ColorScheme scheme) {
     final Uint8List? bytes = _decodeQrDataUrl(_captchaImage);
-    return InkWell(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      child: InkWell(
       onTap: _captchaLoading ? null : _loadCaptcha,
       borderRadius: BorderRadius.circular(VboxRadii.r8),
       child: Container(
@@ -1541,6 +1561,7 @@ class _CloudDriveAccountLoginSheetState
                     ),
                   )
                 : _captchaText(scheme),
+      ),
       ),
     );
   }
@@ -1788,7 +1809,9 @@ class _CloudDriveWebLoginSheetState extends State<CloudDriveWebLoginSheet> {
         padding: EdgeInsets.only(
           bottom: MediaQuery.of(context).viewInsets.bottom,
         ),
-        child: SingleChildScrollView(
+        child: RemoteScrollable(
+          axis: Axis.vertical,
+          child: SingleChildScrollView(
           padding: const EdgeInsets.all(VboxSpacing.lg),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1831,6 +1854,7 @@ class _CloudDriveWebLoginSheetState extends State<CloudDriveWebLoginSheet> {
               ),
             ],
           ),
+        ),
         ),
       ),
     );
@@ -1961,13 +1985,16 @@ class LoginSheetHeader extends StatelessWidget {
             ),
           ),
         ),
-        IconButton(
+        FocusRing(
+          radius: BorderRadius.circular(VboxRadii.r8),
+          child: IconButton(
           tooltip: '关闭',
           onPressed: () => Navigator.of(context).maybePop(),
           icon: Icon(
             Icons.close,
             size: VboxTypography.s18,
             color: scheme.onSurfaceVariant,
+          ),
           ),
         ),
       ],
@@ -2140,7 +2167,9 @@ class LoginPrimaryButton extends StatelessWidget {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     return SizedBox(
       width: double.infinity,
-      child: Material(
+      child: FocusRing(
+        radius: BorderRadius.circular(VboxRadii.r12),
+        child: Material(
         color: enabled
             ? scheme.primary
             : scheme.onSurface.withValues(alpha: 0.12),
@@ -2161,6 +2190,7 @@ class LoginPrimaryButton extends StatelessWidget {
               ),
             ),
           ),
+        ),
         ),
       ),
     );
@@ -2198,7 +2228,9 @@ class LoginSecondaryButton extends StatelessWidget {
     return SizedBox(
       width: double.infinity,
       height: dense ? null : 42,
-      child: Material(
+      child: FocusRing(
+        radius: BorderRadius.circular(VboxRadii.r8),
+        child: Material(
         color: foreground.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(VboxRadii.r8),
         child: InkWell(
@@ -2214,6 +2246,7 @@ class LoginSecondaryButton extends StatelessWidget {
               ),
             ),
           ),
+        ),
         ),
       ),
     );
