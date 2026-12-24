@@ -59,6 +59,7 @@ class _VboxHomePageState extends State<VboxHomePage> with VboxLifecycleMixin {
 
   /// 首页首项（搜索入口）焦点：remote 模态下页面打开即请求焦点（P0-2）。
   final FocusNode _searchFocus = FocusNode(debugLabel: 'home_search');
+  bool _focusRequested = false;
 
   @override
   void dispose() {
@@ -89,6 +90,29 @@ class _VboxHomePageState extends State<VboxHomePage> with VboxLifecycleMixin {
         // 宿主未注入 Provider（测试）→ 忽略。
       }
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 冷启动首键升级 remote（HardwareInputDetector.promoteToRemote）后，
+    // initState 的 post-frame 已经错过 → 这里在模态变化时补一次首焦。
+    if (_focusRequested) return;
+    try {
+      final UiFormController form = context.watch<UiFormController>();
+      if (form.modality == InputModality.remote) {
+        _focusRequested = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          if (FocusManager.instance.primaryFocus is FocusScopeNode ||
+              FocusManager.instance.primaryFocus == null) {
+            _searchFocus.requestFocus();
+          }
+        });
+      }
+    } catch (_) {
+      // 无 Provider（测试）→ 忽略。
+    }
   }
 
   /// 加载站点清单（仅供「切换源」使用；失败 / 为空**不报错**，保持豆瓣默认内容）。
