@@ -13,9 +13,11 @@ import '../../core/utils/result.dart';
 import '../../core/utils/time_utils.dart';
 import '../../domain/entities/library/library.dart';
 import '../../domain/usecases/usecases.dart';
+import '../theme/tokens/radii.dart';
 import '../welfare/welfare_controller.dart';
 import '../welfare/welfare_replay_bridge.dart';
 import 'detail_page.dart';
+import 'input/input.dart';
 import 'platform_async_image.dart';
 
 /// 收藏 Tab（直连 [FavoriteUseCases]）。
@@ -94,13 +96,14 @@ class _FavoritesViewState extends State<FavoritesView> {
     if (items.isEmpty) {
       return const _EmptyHint(text: '暂无收藏\n去远程源订阅你喜欢的资源吧');
     }
-    return ListView.separated(
-      itemCount: items.length + 1,
-      separatorBuilder: (BuildContext context, int index) =>
-          const Divider(height: 1),
-      itemBuilder: (BuildContext context, int index) {
-        if (index == 0) {
-          return Align(
+    return RemoteScrollable(
+      child: ListView.separated(
+        itemCount: items.length + 1,
+        separatorBuilder: (BuildContext context, int index) =>
+            const Divider(height: 1),
+        itemBuilder: (BuildContext context, int index) {
+          if (index == 0) {
+            return Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(
               onPressed: _clearAll,
@@ -110,7 +113,11 @@ class _FavoritesViewState extends State<FavoritesView> {
           );
         }
         final FavoriteItem item = items[index - 1];
-        return ListTile(
+        return FocusRing(
+          radius: BorderRadius.circular(VboxRadii.r8),
+          strokeWidth: TvFocusStyle.strokeSmall,
+          scaleOnFocus: 1.0,
+          child: ListTile(
           leading: const Icon(Icons.movie_outlined),
           title: Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
           subtitle: Text(
@@ -146,8 +153,10 @@ class _FavoritesViewState extends State<FavoritesView> {
               ),
             );
           },
+          ),
         );
       },
+      ),
     );
   }
 
@@ -257,12 +266,13 @@ class _HistoryViewState extends State<HistoryView> {
     //   · 删除 = 左滑（iOS swipeActions trailing destructive），行尾无按钮；
     //   · 清空 = 顶部右侧主色文字按钮（iOS 在导航栏 trailing，Flutter 该视图
     //     为嵌入 body，以列表首行右侧按钮等价承接）。
-    return ListView.builder(
-      padding: const EdgeInsets.only(top: 4),
-      itemCount: items.length + 1,
-      itemBuilder: (BuildContext context, int index) {
-        if (index == 0) {
-          return Align(
+    return RemoteScrollable(
+      child: ListView.builder(
+        padding: const EdgeInsets.only(top: 4),
+        itemCount: items.length + 1,
+        itemBuilder: (BuildContext context, int index) {
+          if (index == 0) {
+            return Align(
             alignment: Alignment.centerRight,
             child: TextButton(
               onPressed: _clearAll,
@@ -285,7 +295,11 @@ class _HistoryViewState extends State<HistoryView> {
             child: const Icon(Icons.delete_outline, color: Colors.white),
           ),
           onDismissed: (_) => _remove(item),
-          child: InkWell(
+          child: FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r8),
+            strokeWidth: TvFocusStyle.strokeSmall,
+            scaleOnFocus: 1.0,
+            child: InkWell(
             onTap: () => _openRecord(item),
             child: Padding(
               padding:
@@ -355,8 +369,10 @@ class _HistoryViewState extends State<HistoryView> {
               ),
             ),
           ),
+          ),
         );
       },
+      ),
     );
   }
 
