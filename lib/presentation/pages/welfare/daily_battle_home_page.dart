@@ -36,6 +36,7 @@ import '../../../domain/services/daily_battle_service.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/platform_async_image.dart';
 import 'welfare_video_bridge_page.dart';
 
@@ -91,13 +92,17 @@ class _DailyBattleHomePageState extends State<DailyBattleHomePage> {
           _topTabs(context),
           const Divider(height: 1),
           Expanded(
-            child: PageView(
-              controller: _pageController,
-              onPageChanged: (int index) => setState(() => _tab = index),
-              children: <Widget>[
-                _DailyBattleHomeTab(service: widget.service),
-                _DailyBattleSearchTab(service: widget.service),
-              ],
+            child: RemoteScrollable(
+              axis: Axis.horizontal,
+              pageController: _pageController,
+              child: PageView(
+                controller: _pageController,
+                onPageChanged: (int index) => setState(() => _tab = index),
+                children: <Widget>[
+                  _DailyBattleHomeTab(service: widget.service),
+                  _DailyBattleSearchTab(service: widget.service),
+                ],
+              ),
             ),
           ),
         ],
@@ -118,9 +123,13 @@ class _DailyBattleHomePageState extends State<DailyBattleHomePage> {
         children: <Widget>[
           for (int i = 0; i < _tabs.length; i++)
             Expanded(
-              child: InkWell(
-                onTap: () => _selectTab(i),
-                child: Column(
+              child: FocusRing(
+                radius: BorderRadius.circular(VboxRadii.r8),
+                strokeWidth: TvFocusStyle.strokeSmall,
+                scaleOnFocus: 1.0,
+                child: InkWell(
+                  onTap: () => _selectTab(i),
+                  child: Column(
                   children: <Widget>[
                     Text(
                       _tabs[i],
@@ -145,6 +154,7 @@ class _DailyBattleHomePageState extends State<DailyBattleHomePage> {
                       ),
                     ),
                   ],
+                  ),
                 ),
               ),
             ),
@@ -284,18 +294,24 @@ class _DailyBattleHomeTabState extends State<_DailyBattleHomeTab> {
   /// 横向分类 Tab（对齐 iOS：13，选中 semibold + 主色，h14 / v7）。
   Widget _categoryTabs(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(
-        horizontal: VboxSpacing.md,
-        vertical: VboxSpacing.sm,
-      ),
-      child: Row(
-        children: <Widget>[
-          for (int i = 0; i < _categories.length; i++)
-            Padding(
-              padding: EdgeInsets.only(left: i == 0 ? 0 : VboxSpacing.sm),
-              child: InkWell(
+    return RemoteScrollable(
+      axis: Axis.horizontal,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(
+          horizontal: VboxSpacing.md,
+          vertical: VboxSpacing.sm,
+        ),
+        child: Row(
+          children: <Widget>[
+            for (int i = 0; i < _categories.length; i++)
+              Padding(
+                padding: EdgeInsets.only(left: i == 0 ? 0 : VboxSpacing.sm),
+                child: FocusRing(
+                  radius: BorderRadius.circular(VboxRadii.r8),
+                  strokeWidth: TvFocusStyle.strokeSmall,
+                  scaleOnFocus: 1.0,
+                  child: InkWell(
                 borderRadius: BorderRadius.circular(VboxRadii.r8),
                 onTap: () {
                   if (_selectedIdx == i) return;
@@ -319,9 +335,11 @@ class _DailyBattleHomeTabState extends State<_DailyBattleHomeTab> {
                     ),
                   ),
                 ),
+                ),
               ),
-            ),
-        ],
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -422,9 +440,10 @@ class _DailyBattleVideoGridState extends State<_DailyBattleVideoGrid> {
         }
         return false;
       },
-      child: CustomScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: <Widget>[
+      child: RemoteScrollable(
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: <Widget>[
           SliverPadding(
             padding: const EdgeInsets.all(VboxSpacing.md),
             sliver: SliverGrid(
@@ -466,7 +485,8 @@ class _DailyBattleVideoGridState extends State<_DailyBattleVideoGrid> {
                 ),
               ),
             ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -543,8 +563,9 @@ class _DailyBattleSearchTabState extends State<_DailyBattleSearchTab> {
           child: Row(
             children: <Widget>[
               Expanded(
-                child: TextField(
+                child: RemoteTextField(
                   controller: _controller,
+                  hintText: '搜索${widget.service.siteName}...',
                   textInputAction: TextInputAction.search,
                   onSubmitted: (_) => _performSearch(),
                   decoration: InputDecoration(
@@ -617,18 +638,20 @@ class _DailyBattleSearchTabState extends State<_DailyBattleSearchTab> {
         ),
       );
     }
-    return GridView.builder(
-      padding: const EdgeInsets.all(VboxSpacing.md),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        crossAxisSpacing: 10,
-        mainAxisSpacing: VboxSpacing.rowVertical,
-        mainAxisExtent: 132,
-      ),
-      itemCount: _results.length,
-      itemBuilder: (BuildContext context, int index) => _DailyBattleVideoCard(
-        video: _results[index],
-        onTap: () => _openVideo(_results[index]),
+    return RemoteScrollable(
+      child: GridView.builder(
+        padding: const EdgeInsets.all(VboxSpacing.md),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          crossAxisSpacing: 10,
+          mainAxisSpacing: VboxSpacing.rowVertical,
+          mainAxisExtent: 132,
+        ),
+        itemCount: _results.length,
+        itemBuilder: (BuildContext context, int index) => _DailyBattleVideoCard(
+          video: _results[index],
+          onTap: () => _openVideo(_results[index]),
+        ),
       ),
     );
   }
@@ -645,8 +668,10 @@ class _DailyBattleVideoCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final String remarks = video.vodRemarks ?? '';
-    return GestureDetector(
+    return FocusableTap(
       onTap: onTap,
+      borderRadius: BorderRadius.circular(VboxRadii.r8),
+      semanticLabel: video.vodName,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
