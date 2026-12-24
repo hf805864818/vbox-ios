@@ -9,6 +9,7 @@ library;
 export 'focus_affordance.dart';
 export 'focus_ring.dart';
 export 'hardware_input_detector.dart';
+export 'remote_auto_focus.dart';
 export 'remote_scope.dart';
 export 'remote_scrollable.dart';
 export 'remote_text_field.dart';
