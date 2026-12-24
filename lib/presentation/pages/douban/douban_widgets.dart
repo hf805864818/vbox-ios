@@ -13,6 +13,7 @@ import '../../widgets/fall_in_card.dart';
 import '../../widgets/platform_async_image.dart';
 import '../../widgets/skeleton_shimmer.dart';
 import '../../widgets/vbox/vbox.dart';
+import '../../widgets/input/focus_affordance.dart';
 
 /// 评分文案（无评分 → null）。
 String? doubanRatingText(DoubanSubject subject) =>
@@ -286,12 +287,14 @@ class _SubjectRowCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          GestureDetector(
+          FocusableTap(
             onTap: () {
               // UI-B1 触感反馈：对齐 iOS `SubjectCard.hapticGenerator.selectionChanged()`。
               VboxHaptics.selection();
               onTap?.call();
             },
+            borderRadius: BorderRadius.circular(10),
+            semanticLabel: subject.title,
             child: SizedBox(
               width: _coverWidth,
               height: _coverHeight,
