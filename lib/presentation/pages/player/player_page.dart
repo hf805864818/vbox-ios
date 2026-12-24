@@ -54,6 +54,7 @@ import '../../../platform/player/subtitle_parser.dart';
 import '../../../platform/player/subtitle_style.dart';
 import '../../../platform/player/wake_lock.dart';
 import '../../theme/tokens/colors.dart';
+import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/typography.dart';
 import '../../theme/vbox_haptics.dart';
 import '../../ui_mode/ui_mode.dart';
@@ -2516,7 +2517,9 @@ class _PlayerDebugOverlay extends StatelessWidget {
                   color: Colors.black.withValues(alpha: 0.75),
                   borderRadius: BorderRadius.circular(6),
                 ),
-                child: ListView.builder(
+                child: RemoteScrollable(
+                  axis: Axis.vertical,
+                  child: ListView.builder(
                   padding: const EdgeInsets.fromLTRB(6, 6, 28, 6),
                   itemCount: logs.length,
                   itemBuilder: (BuildContext context, int index) => Align(
@@ -2531,6 +2534,7 @@ class _PlayerDebugOverlay extends StatelessWidget {
                       ),
                     ),
                   ),
+                  ),
                 ),
               ),
             ),
@@ -2538,9 +2542,10 @@ class _PlayerDebugOverlay extends StatelessWidget {
             Positioned(
               top: 6,
               right: 6,
-              child: GestureDetector(
+              child: FocusableTap(
                 onTap: onExport,
-                behavior: HitTestBehavior.opaque,
+                borderRadius: BorderRadius.circular(VboxRadii.r4),
+                semanticLabel: '导出日志',
                 child: Padding(
                   padding: const EdgeInsets.all(2),
                   child: Icon(
