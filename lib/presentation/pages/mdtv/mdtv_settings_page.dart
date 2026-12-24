@@ -6,6 +6,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
 import 'mdtv_controller.dart';
@@ -33,13 +34,19 @@ class _MdtvSettingsPageState extends State<MdtvSettingsPage> {
         title: const Text('重置密钥配置'),
         content: const Text('重置后系统将重新自动探测正确的加密密钥和模式，确定要继续吗？'),
         actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r8),
+            child: TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('取消'),
+            ),
           ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('确定重置'),
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r8),
+            child: TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('确定重置'),
+            ),
           ),
         ],
       ),
@@ -72,70 +79,88 @@ class _MdtvSettingsPageState extends State<MdtvSettingsPage> {
         listenable: _controller,
         builder: (BuildContext context, Widget? _) {
           final bool keyFound = _controller.isKeyFound;
-          return ListView(
-            children: <Widget>[
-              _header(scheme, '加密配置'),
-              ListTile(
-                leading: const Icon(Icons.key_outlined),
-                title: const Text('密钥状态'),
-                trailing: keyFound
-                    ? Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          Icon(Icons.check_circle, size: VboxTypography.s18, color: scheme.primary),
-                          const SizedBox(width: VboxSpacing.xs),
-                          const Text('已匹配'),
-                        ],
-                      )
-                    : const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          Icon(Icons.search, size: VboxTypography.s18, color: Colors.orange),
-                          SizedBox(width: VboxSpacing.xs),
-                          Text('探测中'),
-                        ],
-                      ),
-              ),
-              ListTile(
-                leading: Icon(Icons.restart_alt, color: scheme.error),
-                title: Text('重置密钥配置', style: TextStyle(color: scheme.error)),
-                onTap: _confirmResetKey,
-              ),
-              ListTile(
-                leading: Icon(Icons.restart_alt, color: scheme.error),
-                title: Text('重置 Tab 配置', style: TextStyle(color: scheme.error)),
-                onTap: _resetTabs,
-              ),
-              _footer(scheme, '如果视频加载异常，可以尝试重置密钥，让系统重新自动探测正确的加密配置。'),
-              _header(scheme, '首页 Tab'),
-              ListTile(
-                leading: const Icon(Icons.tab_outlined),
-                title: const Text('当前 Tab'),
-                trailing: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 200),
-                  child: Text(
-                    _controller.homeTabs.join(' / '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: scheme.onSurfaceVariant),
+          return RemoteScrollable(
+            axis: Axis.vertical,
+            child: ListView(
+              children: <Widget>[
+                _header(scheme, '加密配置'),
+                ListTile(
+                  leading: const Icon(Icons.key_outlined),
+                  title: const Text('密钥状态'),
+                  trailing: keyFound
+                      ? Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Icon(Icons.check_circle,
+                                size: VboxTypography.s18,
+                                color: scheme.primary),
+                            const SizedBox(width: VboxSpacing.xs),
+                            const Text('已匹配'),
+                          ],
+                        )
+                      : const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Icon(Icons.search,
+                                size: VboxTypography.s18,
+                                color: Colors.orange),
+                            SizedBox(width: VboxSpacing.xs),
+                            Text('探测中'),
+                          ],
+                        ),
+                ),
+                FocusRing(
+                  radius: BorderRadius.circular(VboxRadii.r8),
+                  child: ListTile(
+                    leading: Icon(Icons.restart_alt, color: scheme.error),
+                    title: Text('重置密钥配置',
+                        style: TextStyle(color: scheme.error)),
+                    onTap: _confirmResetKey,
                   ),
                 ),
-              ),
-              _footer(scheme, 'Tab 列表支持本地默认 + 远程热更新。服务端更新 Tab 后，下次进入页面会自动同步。'),
-              _header(scheme, '网络配置'),
-              ListTile(
-                leading: const Icon(Icons.dns_outlined),
-                title: const Text('API 域名'),
-                trailing: Text(
-                  _controller.baseUrl.replaceFirst('https://', ''),
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: scheme.onSurfaceVariant),
+                FocusRing(
+                  radius: BorderRadius.circular(VboxRadii.r8),
+                  child: ListTile(
+                    leading: Icon(Icons.restart_alt, color: scheme.error),
+                    title: Text('重置 Tab 配置',
+                        style: TextStyle(color: scheme.error)),
+                    onTap: _resetTabs,
+                  ),
                 ),
-                onTap: _openDomainSettings,
-              ),
-              _header(scheme, '技术信息'),
-              const _TechInfo(),
-            ],
+                _footer(scheme, '如果视频加载异常，可以尝试重置密钥，让系统重新自动探测正确的加密配置。'),
+                _header(scheme, '首页 Tab'),
+                ListTile(
+                  leading: const Icon(Icons.tab_outlined),
+                  title: const Text('当前 Tab'),
+                  trailing: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 200),
+                    child: Text(
+                      _controller.homeTabs.join(' / '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: scheme.onSurfaceVariant),
+                    ),
+                  ),
+                ),
+                _footer(scheme, 'Tab 列表支持本地默认 + 远程热更新。服务端更新 Tab 后，下次进入页面会自动同步。'),
+                _header(scheme, '网络配置'),
+                FocusRing(
+                  radius: BorderRadius.circular(VboxRadii.r8),
+                  child: ListTile(
+                    leading: const Icon(Icons.dns_outlined),
+                    title: const Text('API 域名'),
+                    trailing: Text(
+                      _controller.baseUrl.replaceFirst('https://', ''),
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: scheme.onSurfaceVariant),
+                    ),
+                    onTap: _openDomainSettings,
+                  ),
+                ),
+                _header(scheme, '技术信息'),
+                const _TechInfo(),
+              ],
+            ),
           );
         },
       ),
@@ -244,58 +269,64 @@ class _MdtvDomainSettingsPageState extends State<MdtvDomainSettingsPage> {
     final String current = widget.controller.baseUrl;
     return Scaffold(
       appBar: AppBar(title: const Text('API 域名')),
-      body: ListView(
-        children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-                VboxSpacing.lg, VboxSpacing.xl, VboxSpacing.lg, VboxSpacing.sm),
-            child: Text(
-              '自定义 API 域名',
-              style: TextStyle(
-                fontSize: VboxTypography.s13,
-                fontWeight: FontWeight.w600,
-                color: scheme.primary,
+      body: RemoteScrollable(
+        axis: Axis.vertical,
+        child: ListView(
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(VboxSpacing.lg, VboxSpacing.xl,
+                  VboxSpacing.lg, VboxSpacing.sm),
+              child: Text(
+                '自定义 API 域名',
+                style: TextStyle(
+                  fontSize: VboxTypography.s13,
+                  fontWeight: FontWeight.w600,
+                  color: scheme.primary,
+                ),
               ),
             ),
-          ),
-          Padding(
-            padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
-            child: RemoteTextField(
-              controller: _custom,
-              keyboardType: TextInputType.url,
-              autocorrect: false,
-              textInputAction: TextInputAction.done,
-              hintText: '自定义域名',
-              decoration: const InputDecoration(
+            Padding(
+              padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
+              child: RemoteTextField(
+                controller: _custom,
+                keyboardType: TextInputType.url,
+                autocorrect: false,
+                textInputAction: TextInputAction.done,
                 hintText: '自定义域名',
-                helperText: '输入完整域名，如 https://api.example.com',
+                decoration: const InputDecoration(
+                  hintText: '自定义域名',
+                  helperText: '输入完整域名，如 https://api.example.com',
+                ),
               ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-                VboxSpacing.lg, VboxSpacing.xl, VboxSpacing.lg, VboxSpacing.sm),
-            child: Text(
-              '预设域名',
-              style: TextStyle(
-                fontSize: VboxTypography.s13,
-                fontWeight: FontWeight.w600,
-                color: scheme.primary,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(VboxSpacing.lg, VboxSpacing.xl,
+                  VboxSpacing.lg, VboxSpacing.sm),
+              child: Text(
+                '预设域名',
+                style: TextStyle(
+                  fontSize: VboxTypography.s13,
+                  fontWeight: FontWeight.w600,
+                  color: scheme.primary,
+                ),
               ),
             ),
-          ),
-          for (final String domain in presetDomains)
-            ListTile(
-              title: Text(domain.replaceFirst('https://', '')),
-              trailing: current == domain
-                  ? Icon(Icons.check, color: scheme.primary)
-                  : null,
-              onTap: () {
-                _custom.text = domain.replaceFirst('https://', '');
-              },
-            ),
-          const SizedBox(height: VboxSpacing.xxl),
-        ],
+            for (final String domain in presetDomains)
+              FocusRing(
+                radius: BorderRadius.circular(VboxRadii.r8),
+                child: ListTile(
+                  title: Text(domain.replaceFirst('https://', '')),
+                  trailing: current == domain
+                      ? Icon(Icons.check, color: scheme.primary)
+                      : null,
+                  onTap: () {
+                    _custom.text = domain.replaceFirst('https://', '');
+                  },
+                ),
+              ),
+            const SizedBox(height: VboxSpacing.xxl),
+          ],
+        ),
       ),
     );
   }
