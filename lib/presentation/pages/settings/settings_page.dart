@@ -39,6 +39,7 @@ import '../../../domain/usecases/source_governance_usecases.dart';
 import '../../../platform/update/update.dart';
 import '../../theme/theme.dart';
 import '../../ui_mode/ui_mode.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/log_viewer_page.dart';
 import '../../widgets/settings/remote_default_source_section.dart';
 import '../../widgets/update/update_sheet.dart';
@@ -145,29 +146,32 @@ class _SettingsPageState extends State<SettingsPage> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
-      body: ListView(
-        padding: const EdgeInsets.only(
-          top: VboxSpacing.lg,
-          bottom: VboxSpacing.xxxl,
+      body: RemoteScrollable(
+        axis: Axis.vertical,
+        child: ListView(
+          padding: const EdgeInsets.only(
+            top: VboxSpacing.lg,
+            bottom: VboxSpacing.xxxl,
+          ),
+          children: <Widget>[
+            _skinSection(skin),
+            _displayModeSection(form),
+            _playbackSection(),
+            _tgSection(),
+            _subscribeSection(),
+            // Wave D：切片资源（O-源1 兜底开关 + O-源2 解析器 + O-源3 切片源）。
+            _sliceSourceSection(),
+            // Wave D：站源管理（O-源3 站源启停）。
+            _zhanyuanSection(),
+            _toolsSection(),
+            _diagnosticsSection(),
+            // G-06：TMDB 封面 / 演职增强设置。
+            _tmdbSection(),
+            _storageSection(),
+            _developerSection(),
+            _aboutSection(),
+          ],
         ),
-        children: <Widget>[
-          _skinSection(skin),
-          _displayModeSection(form),
-          _playbackSection(),
-          _tgSection(),
-          _subscribeSection(),
-          // Wave D：切片资源（O-源1 兜底开关 + O-源2 解析器 + O-源3 切片源）。
-          _sliceSourceSection(),
-          // Wave D：站源管理（O-源3 站源启停）。
-          _zhanyuanSection(),
-          _toolsSection(),
-          _diagnosticsSection(),
-          // G-06：TMDB 封面 / 演职增强设置。
-          _tmdbSection(),
-          _storageSection(),
-          _developerSection(),
-          _aboutSection(),
-        ],
       ),
     );
   }
@@ -357,11 +361,11 @@ class _SettingsPageState extends State<SettingsPage> {
               children: <Widget>[
                 Text('代理地址', style: labelStyle),
                 const SizedBox(height: VboxSpacing.sm),
-                TextField(
+                RemoteTextField(
                   controller: _tgProxy,
                   autocorrect: false,
-                  textCapitalization: TextCapitalization.none,
                   keyboardType: TextInputType.url,
+                  textInputAction: TextInputAction.done,
                   onChanged: tg.setProxyUrl,
                   style:
                       TextStyle(fontSize: VboxTypography.s15, color: onSurface),
