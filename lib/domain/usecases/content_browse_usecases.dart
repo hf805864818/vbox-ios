@@ -470,6 +470,9 @@ class ContentBrowseUseCases {
       final List<CmsV10Video> merged = await _mergeChildCategories(cms, base, typeParam);
       if (merged.isNotEmpty) items = merged;
     }
+    // 封面兜底：列表仍有缺 `vod_pic` 的条目（个别 CMS 的 videolist 也不给图）
+    // → 用 `ac=detail&ids=` 一次批量取完整条目补封面，避免短剧卡封面一直转圈。
+    items = await _backfillCmsCovers(cms, base, items);
     return Success<CategoryContentResult>(
       CategoryContentResult(
         page: page,
@@ -482,6 +485,44 @@ class ContentBrowseUseCases {
         ),
       ),
     );
+  }
+
+  /// 给缺 `vod_pic` 的 CMS 列表项批量补封面（`ac=detail&ids=`，一次请求）。
+  /// 失败时原样返回（不阻断列表）。
+  Future<List<CmsV10Video>> _backfillCmsCovers(
+    CmsV10Datasource cms,
+    String base,
+    List<CmsV10Video> items,
+  ) async {
+    final List<CmsV10Video> missing =
+        items.where((CmsV10Video v) => v.pic.trim().isEmpty).toList(growable: false);
+    if (missing.isEmpty) return items;
+    final List<CmsV10Video> full = await cms.fetchVideosByIds(
+      base,
+      missing.map((CmsV10Video v) => v.vodId).toList(growable: false),
+    );
+    if (full.isEmpty) return items;
+    final Map<String, CmsV10Video> byId = <String, CmsV10Video>{
+      for (final CmsV10Video v in full) v.vodId: v,
+    };
+    return <CmsV10Video>[
+      for (final CmsV10Video v in items)
+        if (v.pic.trim().isEmpty && (byId[v.vodId]?.pic.trim().isNotEmpty ?? false))
+          CmsV10Video(
+            vodId: v.vodId,
+            name: v.name,
+            pic: byId[v.vodId]!.pic,
+            remarks: v.remarks,
+            year: v.year.isEmpty ? byId[v.vodId]!.year : v.year,
+            area: v.area.isEmpty ? byId[v.vodId]!.area : v.area,
+            typeName: v.typeName.isEmpty ? byId[v.vodId]!.typeName : v.typeName,
+            playUrl: v.playUrl,
+            actor: v.actor.isEmpty ? byId[v.vodId]!.actor : v.actor,
+            director: v.director.isEmpty ? byId[v.vodId]!.director : v.director,
+          )
+        else
+          v,
+    ];
   }
 
   /// 子分类聚合：`type_pid == 父分类 id` 的子分类逐个取首页合并。
@@ -552,6 +593,8 @@ class ContentBrowseUseCases {
         vodRemarks: v.remarks.isEmpty ? null : v.remarks,
         vodYear: v.year.isEmpty ? null : v.year,
         vodArea: v.area.isEmpty ? null : v.area,
+        vodActor: v.actor.isEmpty ? null : v.actor,
+        vodDirector: v.director.isEmpty ? null : v.director,
         // 分类名透传（猜你喜欢同类匹配用；对齐 iOS `vod_type`）。
         vodTypeName: v.typeName.isEmpty ? null : v.typeName,
       );
