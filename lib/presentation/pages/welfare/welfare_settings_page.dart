@@ -42,6 +42,7 @@ import '../../theme/tokens/typography.dart';
 import '../../welfare/welfare_platform_controller.dart';
 import '../../welfare/welfare_platform_router.dart';
 import '../../widgets/vbox/vbox.dart';
+import '../../widgets/input/input.dart';
 import 'welfare_home_page.dart' show welfarePlatformIcon;
 
 /// 福利平台设置页。
@@ -445,10 +446,12 @@ class _WelfareSettingsPageState extends State<WelfareSettingsPage> {
               Icon(Icons.network_check, size: 20, color: scheme.primary),
               const SizedBox(width: VboxSpacing.sm),
               Expanded(
-                child: TextField(
+                child: RemoteTextField(
                   controller: _proxyInput,
+                  hintText: '输入代理地址，如 https://your-proxy.com/?url=',
                   style: const TextStyle(fontSize: VboxTypography.s14),
                   keyboardType: TextInputType.url,
+                  textInputAction: TextInputAction.done,
                   autocorrect: false,
                   enableSuggestions: false,
                   decoration: InputDecoration(
@@ -778,10 +781,12 @@ class _WelfareDomainEditPageState extends State<WelfareDomainEditPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    TextField(
+                    RemoteTextField(
                       controller: _domainInput,
+                      hintText: 'https://example.com',
                       style: const TextStyle(fontSize: VboxTypography.s14),
                       keyboardType: TextInputType.url,
+                      textInputAction: TextInputAction.done,
                       autocorrect: false,
                       enableSuggestions: false,
                       decoration: InputDecoration(
