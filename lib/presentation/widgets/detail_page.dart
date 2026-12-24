@@ -1223,32 +1223,35 @@ class _DetailPageState extends State<DetailPage> {
 
   /// 内容滚动层（对齐 iOS `contentLayer`：顶部 30% 透明露出封面）。
   Widget _buildContent(PlaybackDetail d, double height) {
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          SizedBox(height: height * 0.30),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 24, 20, 60),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 20,
-              children: <Widget>[
-                _buildTitleBlock(d),
-                _buildPlayButton(),
-                // 演职为空时整块不插入（避免 Column.spacing 为空 child 留出双倍间距）。
-                if (_hasCast(d)) _buildCast(d),
-                // 剧照：按用户确认放在演职下方（批次 B）。
-                if (_tmdb?.hasStills ?? false) _buildStills(),
-                _buildSynopsis(d),
-                // 云源（☁️）→ 网盘源区块；非云源 → 剧集列表（对齐 iOS
-                // `contentLayer`：`panSection` 后 `if !isCloudVideo { episodeSection }`）。
-                _buildPanSection(),
-                if (!_isCloudVideo) _buildEpisodeSection(d),
-              ],
+    return RemoteScrollable(
+      axis: Axis.vertical,
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            SizedBox(height: height * 0.30),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 24, 20, 60),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 20,
+                children: <Widget>[
+                  _buildTitleBlock(d),
+                  _buildPlayButton(),
+                  // 演职为空时整块不插入（避免 Column.spacing 为空 child 留出双倍间距）。
+                  if (_hasCast(d)) _buildCast(d),
+                  // 剧照：按用户确认放在演职下方（批次 B）。
+                  if (_tmdb?.hasStills ?? false) _buildStills(),
+                  _buildSynopsis(d),
+                  // 云源（☁️）→ 网盘源区块；非云源 → 剧集列表（对齐 iOS
+                  // `contentLayer`：`panSection` 后 `if !isCloudVideo { episodeSection }`）。
+                  _buildPanSection(),
+                  if (!_isCloudVideo) _buildEpisodeSection(d),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1372,40 +1375,43 @@ class _DetailPageState extends State<DetailPage> {
           child: Semantics(
             button: true,
             label: _playing ? '播放中' : '立即播放',
-            child: Material(
-              color: VboxColors.detailPlayButton,
-              borderRadius: BorderRadius.circular(VboxRadii.capsule),
-              child: InkWell(
-                focusColor: Colors.white.withValues(alpha: 0.30),
-                onTap: enabled ? _play : null,
+            child: FocusRing(
+              radius: BorderRadius.circular(VboxRadii.capsule),
+              child: Material(
+                color: VboxColors.detailPlayButton,
                 borderRadius: BorderRadius.circular(VboxRadii.capsule),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: <Widget>[
-                      if (_playing)
-                        const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
+                child: InkWell(
+                  focusColor: Colors.white.withValues(alpha: 0.30),
+                  onTap: enabled ? _play : null,
+                  borderRadius: BorderRadius.circular(VboxRadii.capsule),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: <Widget>[
+                        if (_playing)
+                          const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.black,
+                            ),
+                          )
+                        else
+                          const Icon(Icons.play_arrow,
+                              size: 16, color: Colors.black),
+                        const SizedBox(width: 8),
+                        Text(
+                          _playing ? '播放中…' : '立即播放',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
                             color: Colors.black,
                           ),
-                        )
-                      else
-                        const Icon(Icons.play_arrow,
-                            size: 16, color: Colors.black),
-                      const SizedBox(width: 8),
-                      Text(
-                        _playing ? '播放中…' : '立即播放',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.black,
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -1465,13 +1471,16 @@ class _DetailPageState extends State<DetailPage> {
         else
           SizedBox(
             height: 136,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: people.length,
-              separatorBuilder: (BuildContext context, int index) =>
-                  const SizedBox(width: 14),
-              itemBuilder: (BuildContext context, int index) =>
-                  _CastPersonCard(person: people[index]),
+            child: RemoteScrollable(
+              axis: Axis.horizontal,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: people.length,
+                separatorBuilder: (BuildContext context, int index) =>
+                    const SizedBox(width: 14),
+                itemBuilder: (BuildContext context, int index) =>
+                    _CastPersonCard(person: people[index]),
+              ),
             ),
           ),
       ],
@@ -1599,21 +1608,24 @@ class _DetailPageState extends State<DetailPage> {
         const SizedBox(height: 12),
         SizedBox(
           height: cardHeight,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: urls.length,
-            separatorBuilder: (BuildContext context, int index) =>
-                const SizedBox(width: 12),
-            itemBuilder: (BuildContext context, int index) => _StillCard(
-              key: ValueKey<String>('still-$index'),
-              urls: <String?>[
-                urls[index],
-                if (index < fallbacks.length) fallbacks[index],
-              ],
-              index: index,
-              width: cardWidth,
-              height: cardHeight,
-              onOpen: () => _openStillGallery(index),
+          child: RemoteScrollable(
+            axis: Axis.horizontal,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: urls.length,
+              separatorBuilder: (BuildContext context, int index) =>
+                  const SizedBox(width: 12),
+              itemBuilder: (BuildContext context, int index) => _StillCard(
+                key: ValueKey<String>('still-$index'),
+                urls: <String?>[
+                  urls[index],
+                  if (index < fallbacks.length) fallbacks[index],
+                ],
+                index: index,
+                width: cardWidth,
+                height: cardHeight,
+                onOpen: () => _openStillGallery(index),
+              ),
             ),
           ),
         ),
@@ -1763,60 +1775,63 @@ class _DetailPageState extends State<DetailPage> {
   Widget _buildDriveTabs(List<String> drives) {
     return SizedBox(
       height: 36,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: drives.length,
-        separatorBuilder: (BuildContext context, int index) =>
-            const SizedBox(width: 8),
-        itemBuilder: (BuildContext context, int index) {
-          final String drive = drives[index];
-          final bool selected = (_selectedCloudDrive ?? drives.first) == drive;
-          final _DriveExpandState? state = _driveExpandStates[drive];
-          final String countText = switch (state?.kind) {
-            _DriveExpandKind.loaded => '${state!.links.length}',
-            _DriveExpandKind.loading => '...',
-            _ => '-',
-          };
-          return FocusableTap(
-            onTap: () => setState(() => _selectedCloudDrive = drive),
-            borderRadius: BorderRadius.circular(VboxRadii.r8),
-            scaleOnFocus: 1.03,
-            semanticLabel: drive,
-            semanticSelected: selected,
-            child: Container(
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: selected
-                    ? VboxColors.detailSelected
-                    : Colors.white.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(VboxRadii.r8),
-              ),
-              child: Row(
-                children: <Widget>[
-                  Icon(_driveIcon(drive), size: 13, color: Colors.white),
-                  const SizedBox(width: 6),
-                  Text(
-                    drive,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.white,
+      child: RemoteScrollable(
+        axis: Axis.horizontal,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: drives.length,
+          separatorBuilder: (BuildContext context, int index) =>
+              const SizedBox(width: 8),
+          itemBuilder: (BuildContext context, int index) {
+            final String drive = drives[index];
+            final bool selected = (_selectedCloudDrive ?? drives.first) == drive;
+            final _DriveExpandState? state = _driveExpandStates[drive];
+            final String countText = switch (state?.kind) {
+              _DriveExpandKind.loaded => '${state!.links.length}',
+              _DriveExpandKind.loading => '...',
+              _ => '-',
+            };
+            return FocusableTap(
+              onTap: () => setState(() => _selectedCloudDrive = drive),
+              borderRadius: BorderRadius.circular(VboxRadii.r8),
+              scaleOnFocus: 1.03,
+              semanticLabel: drive,
+              semanticSelected: selected,
+              child: Container(
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? VboxColors.detailSelected
+                      : Colors.white.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(VboxRadii.r8),
+                ),
+                child: Row(
+                  children: <Widget>[
+                    Icon(_driveIcon(drive), size: 13, color: Colors.white),
+                    const SizedBox(width: 6),
+                    Text(
+                      drive,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.white,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    countText,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Colors.white.withValues(alpha: 0.6),
+                    const SizedBox(width: 6),
+                    Text(
+                      countText,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Colors.white.withValues(alpha: 0.6),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -1946,21 +1961,24 @@ class _DetailPageState extends State<DetailPage> {
             // 独立滚动区域（对齐 iOS `ScrollView(.vertical).frame(maxHeight: 300)`）。
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 300),
-              child: GridView.builder(
-                shrinkWrap: true,
-                physics: const ClampingScrollPhysics(),
-                padding: EdgeInsets.zero,
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 76,
-                  mainAxisSpacing: 8,
-                  crossAxisSpacing: 8,
-                  childAspectRatio: 1.9,
-                ),
-                itemCount: ordered.length,
-                itemBuilder: (BuildContext context, int index) => _EpisodeCell(
-                  label: _cloudEpisodeTitle(ordered[index], index),
-                  selected: false,
-                  onTap: () => unawaited(_playPanLink(ordered[index])),
+              child: RemoteScrollable(
+                axis: Axis.vertical,
+                child: GridView.builder(
+                  shrinkWrap: true,
+                  physics: const ClampingScrollPhysics(),
+                  padding: EdgeInsets.zero,
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 76,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    childAspectRatio: 1.9,
+                  ),
+                  itemCount: ordered.length,
+                  itemBuilder: (BuildContext context, int index) => _EpisodeCell(
+                    label: _cloudEpisodeTitle(ordered[index], index),
+                    selected: false,
+                    onTap: () => unawaited(_playPanLink(ordered[index])),
+                  ),
                 ),
               ),
             ),
@@ -2046,19 +2064,22 @@ class _DetailPageState extends State<DetailPage> {
           const SizedBox(height: 12),
           SizedBox(
             height: 32,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: d.froms.length,
-              separatorBuilder: (BuildContext context, int index) =>
-                  const SizedBox(width: 8),
-              itemBuilder: (BuildContext context, int index) =>
-                  _lineChip(d.froms[index], index == _fromIndex, () {
-                if (index == _fromIndex) return;
-                setState(() {
-                  _fromIndex = index;
-                  _episodeIndex = 0;
-                });
-              }),
+            child: RemoteScrollable(
+              axis: Axis.horizontal,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: d.froms.length,
+                separatorBuilder: (BuildContext context, int index) =>
+                    const SizedBox(width: 8),
+                itemBuilder: (BuildContext context, int index) =>
+                    _lineChip(d.froms[index], index == _fromIndex, () {
+                  if (index == _fromIndex) return;
+                  setState(() {
+                    _fromIndex = index;
+                    _episodeIndex = 0;
+                  });
+                }),
+              ),
             ),
           ),
         ],
@@ -2076,31 +2097,34 @@ class _DetailPageState extends State<DetailPage> {
           // 集数多时宫格内部上下滑动，页面其余部分不跟着拉长。
           ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 300),
-            child: GridView.builder(
-              shrinkWrap: true,
-              physics: const ClampingScrollPhysics(),
-              padding: EdgeInsets.zero,
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 76,
-                mainAxisSpacing: 8,
-                crossAxisSpacing: 8,
-                childAspectRatio: 1.9,
+            child: RemoteScrollable(
+              axis: Axis.vertical,
+              child: GridView.builder(
+                shrinkWrap: true,
+                physics: const ClampingScrollPhysics(),
+                padding: EdgeInsets.zero,
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 76,
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  childAspectRatio: 1.9,
+                ),
+                itemCount: ordered.length,
+                itemBuilder: (BuildContext context, int index) {
+                  final PlaybackEpisode ep = ordered[index];
+                  final int visibleIndex = episodes.indexWhere(
+                    (PlaybackEpisode e) => e.url == ep.url && e.name == ep.name,
+                  );
+                  final bool selected = visibleIndex == _episodeIndex;
+                  return _EpisodeCell(
+                    label: ep.name.isEmpty ? '第${index + 1}集' : ep.name,
+                    selected: selected,
+                    // 点击即播（对齐 iOS `Button { handleEpisodeSelect(episode) }`，
+                    // 此前只改选中态不起播）。
+                    onTap: () => unawaited(_playEpisode(ep)),
+                  );
+                },
               ),
-              itemCount: ordered.length,
-              itemBuilder: (BuildContext context, int index) {
-                final PlaybackEpisode ep = ordered[index];
-                final int visibleIndex = episodes.indexWhere(
-                  (PlaybackEpisode e) => e.url == ep.url && e.name == ep.name,
-                );
-                final bool selected = visibleIndex == _episodeIndex;
-                return _EpisodeCell(
-                  label: ep.name.isEmpty ? '第${index + 1}集' : ep.name,
-                  selected: selected,
-                  // 点击即播（对齐 iOS `Button { handleEpisodeSelect(episode) }`，
-                  // 此前只改选中态不起播）。
-                  onTap: () => unawaited(_playEpisode(ep)),
-                );
-              },
             ),
           ),
       ],
@@ -2491,81 +2515,88 @@ class _EpisodeExpandDialogState extends State<_EpisodeExpandDialog> {
               ),
               const SizedBox(height: 12),
               Expanded(
-                child: GridView.builder(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: twoColumns ? 2 : 4,
-                    mainAxisSpacing: 8,
-                    crossAxisSpacing: 8,
-                    childAspectRatio: twoColumns ? 3.0 : 2.0,
-                  ),
-                  itemCount: ordered.length,
-                  itemBuilder: (BuildContext context, int index) {
-                    final PlaybackEpisode ep = ordered[index];
-                    final bool checked = _selected.contains(index);
-                    final String label =
-                        ep.name.isEmpty ? '第${index + 1}集' : ep.name;
-                    return Material(
-                      color: _downloadMode && checked
-                          ? VboxColors.selected.withValues(alpha: 0.15)
-                          : scheme.surfaceContainerHighest,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(VboxRadii.r8),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        focusColor: Colors.white.withValues(alpha: 0.30),
-                        onTap: () {
-                          if (_downloadMode) {
-                            setState(() {
-                              if (checked) {
-                                _selected.remove(index);
+                child: RemoteScrollable(
+                  axis: Axis.vertical,
+                  child: GridView.builder(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: twoColumns ? 2 : 4,
+                      mainAxisSpacing: 8,
+                      crossAxisSpacing: 8,
+                      childAspectRatio: twoColumns ? 3.0 : 2.0,
+                    ),
+                    itemCount: ordered.length,
+                    itemBuilder: (BuildContext context, int index) {
+                      final PlaybackEpisode ep = ordered[index];
+                      final bool checked = _selected.contains(index);
+                      final String label =
+                          ep.name.isEmpty ? '第${index + 1}集' : ep.name;
+                      return FocusRing(
+                        radius: BorderRadius.circular(VboxRadii.r8),
+                        child: Material(
+                          color: _downloadMode && checked
+                              ? VboxColors.selected.withValues(alpha: 0.15)
+                              : scheme.surfaceContainerHighest,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(VboxRadii.r8),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            focusColor: Colors.white.withValues(alpha: 0.30),
+                            onTap: () {
+                              if (_downloadMode) {
+                                setState(() {
+                                  if (checked) {
+                                    _selected.remove(index);
+                                  } else {
+                                    _selected.add(index);
+                                  }
+                                });
                               } else {
-                                _selected.add(index);
+                                widget.onPlay(ep);
                               }
-                            });
-                          } else {
-                            widget.onPlay(ep);
-                          }
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: <Widget>[
-                              Flexible(
-                                child: Text(
-                                  label,
-                                  maxLines: twoColumns ? 2 : 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w500,
-                                    color: _downloadMode && checked
-                                        ? VboxColors.selected
-                                        : scheme.onSurface,
+                            },
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 8),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: <Widget>[
+                                  Flexible(
+                                    child: Text(
+                                      label,
+                                      maxLines: twoColumns ? 2 : 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w500,
+                                        color: _downloadMode && checked
+                                            ? VboxColors.selected
+                                            : scheme.onSurface,
+                                      ),
+                                    ),
                                   ),
-                                ),
+                                  if (_downloadMode) ...<Widget>[
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      checked
+                                          ? Icons.check_circle
+                                          : Icons.radio_button_unchecked,
+                                      size: 12,
+                                      color: checked
+                                          ? VboxColors.selected
+                                          : scheme.outline,
+                                    ),
+                                  ],
+                                ],
                               ),
-                              if (_downloadMode) ...<Widget>[
-                                const SizedBox(width: 4),
-                                Icon(
-                                  checked
-                                      ? Icons.check_circle
-                                      : Icons.radio_button_unchecked,
-                                  size: 12,
-                                  color: checked
-                                      ? VboxColors.selected
-                                      : scheme.outline,
-                                ),
-                              ],
-                            ],
+                            ),
                           ),
                         ),
-                      ),
-                    );
-                  },
+                      );
+                    },
+                  ),
                 ),
               ),
             ],
@@ -2733,42 +2764,47 @@ class _StillGalleryPageState extends State<_StillGalleryPage> {
         onKeyEvent: _onKey,
         child: Stack(
           children: <Widget>[
-            PageView.builder(
-              controller: _controller,
-              itemCount: widget.urls.length,
-              onPageChanged: (int i) => setState(() => _index = i),
-              itemBuilder: (BuildContext context, int i) => InteractiveViewer(
-                minScale: 1,
-                maxScale: 4,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: <Widget>[
-                    // 底层：w780（与轨道同图，秒开）
-                    CascadingImage(
-                      urls: <String?>[
-                        widget.urls[i],
-                        if (i < widget.fallbackUrls.length)
-                          widget.fallbackUrls[i],
-                      ],
-                      fit: BoxFit.contain,
-                      placeholderColor: Colors.black,
-                      timeout: const Duration(seconds: 6),
-                      readTimeout: const Duration(seconds: 15),
-                    ),
-                    // 上层：original 渐进替换（透明占位，未就绪时露出底层）
-                    if (i < widget.hdUrls.length)
+            RemoteScrollable(
+              axis: Axis.horizontal,
+              pageController: _controller,
+              child: PageView.builder(
+                controller: _controller,
+                itemCount: widget.urls.length,
+                onPageChanged: (int i) => setState(() => _index = i),
+                itemBuilder: (BuildContext context, int i) =>
+                    InteractiveViewer(
+                  minScale: 1,
+                  maxScale: 4,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: <Widget>[
+                      // 底层：w780（与轨道同图，秒开）
                       CascadingImage(
                         urls: <String?>[
-                          widget.hdUrls[i],
-                          if (i < widget.hdFallbackUrls.length)
-                            widget.hdFallbackUrls[i],
+                          widget.urls[i],
+                          if (i < widget.fallbackUrls.length)
+                            widget.fallbackUrls[i],
                         ],
                         fit: BoxFit.contain,
-                        placeholder: const SizedBox.shrink(),
+                        placeholderColor: Colors.black,
                         timeout: const Duration(seconds: 6),
-                        readTimeout: const Duration(seconds: 30),
+                        readTimeout: const Duration(seconds: 15),
                       ),
-                  ],
+                      // 上层：original 渐进替换（透明占位，未就绪时露出底层）
+                      if (i < widget.hdUrls.length)
+                        CascadingImage(
+                          urls: <String?>[
+                            widget.hdUrls[i],
+                            if (i < widget.hdFallbackUrls.length)
+                              widget.hdFallbackUrls[i],
+                          ],
+                          fit: BoxFit.contain,
+                          placeholder: const SizedBox.shrink(),
+                          timeout: const Duration(seconds: 6),
+                          readTimeout: const Duration(seconds: 30),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
