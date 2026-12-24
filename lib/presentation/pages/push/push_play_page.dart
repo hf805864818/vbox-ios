@@ -452,12 +452,23 @@ class _PushPlayPageState extends State<PushPlayPage> {
             ),
           ),
           const SizedBox(width: VboxSpacing.sm),
-          IconButton(
-            tooltip: '播放',
-            iconSize: 32,
-            onPressed: () => _playItem(item),
-            icon: Icon(Icons.play_circle_fill, color: scheme.primary),
-          ),
+          // 遥控：整卡已是 FocusableTap（OK 即播放/详情），右侧播放按钮不再
+          // 作为第二个焦点停靠点（ExcludeFocus 仅作用于焦点遍历，点击不变）。
+          _isRemote(context)
+              ? ExcludeFocus(
+                  child: IconButton(
+                    tooltip: '播放',
+                    iconSize: 32,
+                    onPressed: () => _playItem(item),
+                    icon: Icon(Icons.play_circle_fill, color: scheme.primary),
+                  ),
+                )
+              : IconButton(
+                  tooltip: '播放',
+                  iconSize: 32,
+                  onPressed: () => _playItem(item),
+                  icon: Icon(Icons.play_circle_fill, color: scheme.primary),
+                ),
         ],
       ),
     );
