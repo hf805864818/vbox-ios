@@ -201,11 +201,16 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
       color: Colors.black.withValues(alpha: 0.15),
       child: Row(
         children: <Widget>[
-          IconButton(
-            key: const ValueKey<String>('music_full_close'),
-            onPressed: () => Navigator.of(context).maybePop(),
-            icon: const Icon(Icons.keyboard_arrow_down,
-                size: 28, color: Colors.white),
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r20),
+            strokeWidth: TvFocusStyle.strokeSmall,
+            scaleOnFocus: 1.0,
+            child: IconButton(
+              key: const ValueKey<String>('music_full_close'),
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const Icon(Icons.keyboard_arrow_down,
+                  size: 28, color: Colors.white),
+            ),
           ),
           const Spacer(),
           Text(
@@ -450,19 +455,25 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
         runSpacing: VboxSpacing.xs,
         children: <Widget>[
           for (final String q in qualities)
-            ChoiceChip(
-              key: ValueKey<String>('music_quality_$q'),
-              label: Text(q),
-              selected: q == current,
-              onSelected: (_) => unawaited(_player.switchQuality(q)),
-              labelStyle: TextStyle(
-                fontSize: VboxTypography.s12,
-                color:
-                    q == current ? accent : Colors.white.withValues(alpha: 0.7),
+            FocusRing(
+              radius: VboxRadii.chip,
+              strokeWidth: TvFocusStyle.strokeSmall,
+              scaleOnFocus: 1.0,
+              child: ChoiceChip(
+                key: ValueKey<String>('music_quality_$q'),
+                label: Text(q),
+                selected: q == current,
+                onSelected: (_) => unawaited(_player.switchQuality(q)),
+                labelStyle: TextStyle(
+                  fontSize: VboxTypography.s12,
+                  color: q == current
+                      ? accent
+                      : Colors.white.withValues(alpha: 0.7),
+                ),
+                selectedColor: accent.withValues(alpha: 0.25),
+                checkmarkColor: accent,
+                visualDensity: VisualDensity.compact,
               ),
-              selectedColor: accent.withValues(alpha: 0.25),
-              checkmarkColor: accent,
-              visualDensity: VisualDensity.compact,
             ),
         ],
       ),
@@ -473,7 +484,11 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: <Widget>[
-        TextButton.icon(
+        FocusRing(
+          radius: BorderRadius.circular(VboxRadii.r8),
+          strokeWidth: TvFocusStyle.strokeSmall,
+          scaleOnFocus: 1.0,
+          child: TextButton.icon(
           key: const ValueKey<String>('music_full_queue'),
           onPressed: () => showModalBottomSheet<void>(
             context: context,
@@ -489,9 +504,14 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
                 fontSize: VboxTypography.s12,
                 color: Colors.white.withValues(alpha: 0.7)),
           ),
+          ),
         ),
         const SizedBox(width: VboxSpacing.md),
-        TextButton.icon(
+        FocusRing(
+          radius: BorderRadius.circular(VboxRadii.r8),
+          strokeWidth: TvFocusStyle.strokeSmall,
+          scaleOnFocus: 1.0,
+          child: TextButton.icon(
           key: const ValueKey<String>('music_full_lyric_toggle'),
           onPressed: () => setState(() => _showLyrics = !_showLyrics),
           icon: Icon(
@@ -505,6 +525,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
               fontSize: VboxTypography.s12,
               color: _showLyrics ? accent : Colors.white.withValues(alpha: 0.7),
             ),
+          ),
           ),
         ),
       ],
