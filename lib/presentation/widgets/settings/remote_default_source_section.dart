@@ -20,6 +20,7 @@ import '../../../core/utils/time_utils.dart';
 import '../../../domain/entities/remote_source/remote_source.dart';
 import '../../../domain/usecases/usecases.dart';
 import '../../theme/tokens/colors.dart';
+import '../input/input.dart';
 
 /// 远程默认源内联设置区块。
 class RemoteDefaultSourceSection extends StatefulWidget {
@@ -182,18 +183,19 @@ class _RemoteDefaultSourceSectionState
           ),
         ),
         const SizedBox(height: 6),
-        TextField(
+        RemoteTextField(
           controller: _urlController,
+          hintText: 'manifest.json 地址',
           keyboardType: TextInputType.url,
-          autocorrect: false,
-          enableSuggestions: false,
+          textInputAction: TextInputAction.done,
+          actionHint: '完成',
+          onSubmitted: _saveManifestUrl,
           style: const TextStyle(fontSize: 12),
           decoration: const InputDecoration(
             hintText: 'manifest.json 地址',
             isDense: true,
             border: OutlineInputBorder(),
           ),
-          onSubmitted: _saveManifestUrl,
         ),
         const SizedBox(height: 12),
         Row(
