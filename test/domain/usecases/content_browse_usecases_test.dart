@@ -350,6 +350,68 @@ void main() {
       expect(r.valueOrNull!.list!.single.vodRemarks, '更新至8集');
     });
 
+    test('CMS 列表缺封面 → ac=detail&ids 批量补 vod_pic', () async {
+      final List<String> acs = <String>[];
+      final ContentBrowseUseCases uc = ContentBrowseUseCases(
+        loadAllSources: () async => Success<AllSourcesContainer>(
+          buildContainer(<Map<String, Object?>>[
+            siteJson(key: 'cms', type: 0, api: 'https://cms.example.com'),
+          ]),
+        ),
+        cmsDatasource: CmsV10Datasource(
+          client: HttpClient(
+            inner: MockClient((http.Request r) async {
+              final String ac = r.url.queryParameters['ac'] ?? '';
+              acs.add(ac);
+              if (ac == 'detail') {
+                return http.Response(
+                  jsonEncode(<String, Object?>{
+                    'list': <Object?>[
+                      <String, Object?>{
+                        'vod_id': '7',
+                        'vod_name': '补图短剧',
+                        'vod_pic': 'https://img.example/7.jpg',
+                        'type_name': '都市爱情',
+                      },
+                    ],
+                  }),
+                  200,
+                  headers: <String, String>{
+                    'content-type': 'application/json; charset=utf-8',
+                  },
+                );
+              }
+              return http.Response(
+                jsonEncode(<String, Object?>{
+                  'list': <Object?>[
+                    <String, Object?>{
+                      'vod_id': '7',
+                      'vod_name': '补图短剧',
+                      'vod_pic': '',
+                      'vod_remarks': '全80集',
+                    },
+                  ],
+                }),
+                200,
+                headers: <String, String>{
+                  'content-type': 'application/json; charset=utf-8',
+                },
+              );
+            }),
+            retryBaseDelay: Duration.zero,
+            maxRetries: 0,
+          ),
+        ),
+      );
+      final Result<CategoryContentResult> r =
+          await uc.categoryContent('cms', tid: '1');
+      expect(r.isSuccess, isTrue, reason: '${r.failureOrNull}');
+      final VodItem v = r.valueOrNull!.list!.single;
+      expect(v.vodPic, 'https://img.example/7.jpg');
+      expect(v.vodTypeName, '都市爱情');
+      expect(acs, <String>['videolist', 'detail']);
+    });
+
     test('蜘蛛路径：callCategoryContent(tid, pg)', () async {
       final _FakeSpiderEngine engine = _FakeSpiderEngine(
         SpiderEngineType.node,
@@ -726,8 +788,10 @@ void main() {
         filters: <String, String>{'area': '港台', 'year': '全部'},
       );
       expect(r.isSuccess, isTrue, reason: '${r.failureOrNull}');
-      expect(urls.single.queryParameters['area'], '港台');
-      expect(urls.single.queryParameters.containsKey('year'), isFalse);
+      // 首次请求为列表请求（缺封面时后续还会有 ac=detail 补封面请求）。
+      expect(urls.first.queryParameters['area'], '港台');
+      expect(urls.first.queryParameters.containsKey('year'), isFalse);
+      expect(urls.first.queryParameters['ac'], 'videolist');
     });
 
     test('网盘组源分类条目强制 ☁️ 标记（对齐 iOS cloudCMS 组）', () async {
