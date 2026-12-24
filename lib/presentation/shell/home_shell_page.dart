@@ -115,11 +115,15 @@ class _HomeShellPageState extends State<HomeShellPage> {
     // 输入模态反馈层（§3.4）：不改版式。
     //   · 遥控 → D-pad 焦点遍历（T.7）+ 十英尺缩放（§3.3，1.35× 文案档位）
     //   · 触摸 / 鼠标键盘 → 无额外包裹（hover / 快捷键由页面按需用 input/ 层）
+    // P0-2：RemoteScope（ReadingOrder + 全局键位）+ 十英尺缩放；
+    // 初始焦点不再挂在空 Focus 上，而是由各页面首个可交互元素 autofocus 声明。
     final Widget base = uiForm.modality == InputModality.remote
         ? TenFootScaler(
-            child: FocusTraversalGroup(
-              policy: WidgetOrderTraversalPolicy(),
-              child: Focus(autofocus: true, child: shell),
+            child: RemoteScope(
+              child: FocusTraversalGroup(
+                policy: ReadingOrderTraversalPolicy(),
+                child: shell,
+              ),
             ),
           )
         : shell;
