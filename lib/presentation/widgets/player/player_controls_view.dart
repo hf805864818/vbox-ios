@@ -575,7 +575,7 @@ class DanmakuSettingsPanelBody extends StatelessWidget {
 
   List<Widget> _sliders(BuildContext context) => <Widget>[
         _slider(
-          context,
+          context: context,
           label: '不透明度 ${(settings.opacity * 100).round()}%',
           value: settings.opacity,
           min: 0.1,
@@ -584,7 +584,7 @@ class DanmakuSettingsPanelBody extends StatelessWidget {
           onChanged: (double v) => onChanged(settings.copyWith(opacity: v)),
         ),
         _slider(
-          context,
+          context: context,
           label: '字号 ${settings.fontSize.round()}px',
           value: settings.fontSize,
           min: 10,
@@ -593,7 +593,7 @@ class DanmakuSettingsPanelBody extends StatelessWidget {
           onChanged: (double v) => onChanged(settings.copyWith(fontSize: v)),
         ),
         _slider(
-          context,
+          context: context,
           label: '显示区域 ${(settings.area * 100).round()}%',
           value: settings.area,
           min: 0.25,
