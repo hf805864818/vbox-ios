@@ -457,9 +457,9 @@ class _PanelHost extends StatelessWidget {
         key: const ValueKey<String>('danmaku'),
         title: '弹幕设置',
         onClose: close,
-        child: SingleChildScrollView(
-          child: RemoteScrollable(
+        child: RemoteScrollable(
             axis: Axis.vertical,
+            child: SingleChildScrollView(
             child: DanmakuSettingsPanelBody(
             settings: s,
             onChanged: onDanmakuSettingsChanged ?? (_) {},
