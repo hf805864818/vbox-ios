@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import 'one_platform_controller.dart';
 
 /// One 平台设置页。
@@ -137,21 +138,22 @@ class _OnePlatformSettingsPageState extends State<OnePlatformSettingsPage> {
                 padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
                 child: Column(
                   children: <Widget>[
-                    TextField(
+                    RemoteTextField(
                       controller: _tokenInput,
                       autocorrect: false,
                       enableSuggestions: false,
-                      maxLines: null,
+                      hintText: 'JWT Token（可选，手动覆盖）',
                       onChanged: (_) => setState(() {}),
                       decoration: const InputDecoration(
                         labelText: 'JWT Token（可选，手动覆盖）',
                       ),
                     ),
                     const SizedBox(height: VboxSpacing.md),
-                    TextField(
+                    RemoteTextField(
                       controller: _userKeyInput,
                       autocorrect: false,
                       enableSuggestions: false,
+                      hintText: 'user-key（可选，手动覆盖）',
                       onChanged: (_) => setState(() {}),
                       decoration: const InputDecoration(
                         labelText: 'user-key（可选，手动覆盖）',
