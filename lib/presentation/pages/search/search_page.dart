@@ -37,7 +37,6 @@ import '../../widgets/platform_async_image.dart';
 import '../../widgets/skeleton_shimmer.dart';
 import '../../widgets/vbox/vbox.dart';
 import '../douban/douban_ranking_page.dart';
-import '../../widgets/input/remote_scrollable.dart';
 import '../../widgets/input/input.dart';
 
 /// 搜索页。
