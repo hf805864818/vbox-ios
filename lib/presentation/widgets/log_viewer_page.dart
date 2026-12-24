@@ -11,6 +11,8 @@ import 'package:flutter/services.dart';
 
 import '../../core/utils/logger.dart';
 import '../../data/datasources/local/prefs_manager.dart';
+import '../theme/tokens/radii.dart';
+import 'input/input.dart';
 
 /// 日志查看页。
 class LogViewerPage extends StatefulWidget {
@@ -153,13 +155,15 @@ class _LogViewerPageState extends State<LogViewerPage> {
           Expanded(
             child: entries.isEmpty
                 ? const _Empty(text: '暂无日志\n（可在设置中开启「应用日志」）')
-                : ListView.builder(
-                    itemCount: entries.length,
-                    itemBuilder: (BuildContext context, int index) {
-                      // 展示最新在前
-                      final LogEntry e = entries[entries.length - 1 - index];
-                      return _LogTile(entry: e);
-                    },
+                : RemoteScrollable(
+                    child: ListView.builder(
+                      itemCount: entries.length,
+                      itemBuilder: (BuildContext context, int index) {
+                        // 展示最新在前
+                        final LogEntry e = entries[entries.length - 1 - index];
+                        return _LogTile(entry: e);
+                      },
+                    ),
                   ),
           ),
         ],
@@ -207,8 +211,10 @@ class _FilterBarState extends State<_FilterBar> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          TextField(
+          RemoteTextField(
             controller: _controller,
+            hintText: '按标签或内容搜索',
+            textInputAction: TextInputAction.search,
             decoration: const InputDecoration(
               isDense: true,
               prefixIcon: Icon(Icons.search),
@@ -218,42 +224,48 @@ class _FilterBarState extends State<_FilterBar> {
             onChanged: widget.onKeywordChanged,
           ),
           const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: <Widget>[
-                _LevelChip(
+          RemoteScrollable(
+            axis: Axis.horizontal,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: <Widget>[
+                  _LevelChip(
                   label: '全部',
                   selected: widget.minLevel == null,
                   onSelected: () => widget.onMinLevelChanged(null),
                 ),
-                for (final LogLevel level in LogLevel.values)
-                  _LevelChip(
+                  for (final LogLevel level in LogLevel.values)
+                    _LevelChip(
                     label: level.name.toUpperCase(),
                     selected: widget.minLevel == level,
                     onSelected: () => widget.onMinLevelChanged(level),
                   ),
-              ],
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 4),
           // 模块筛选（对齐 iOS `LogViewerView` 的 `LogCategory.allCases` 菜单）。
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: <Widget>[
-                _LevelChip(
+          RemoteScrollable(
+            axis: Axis.horizontal,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: <Widget>[
+                  _LevelChip(
                   label: '全部模块',
                   selected: widget.category == null,
                   onSelected: () => widget.onCategoryChanged(null),
                 ),
-                for (final LogCategory cat in LogCategory.values)
-                  _LevelChip(
+                  for (final LogCategory cat in LogCategory.values)
+                    _LevelChip(
                     label: cat.displayName,
                     selected: widget.category == cat,
                     onSelected: () => widget.onCategoryChanged(cat),
                   ),
-              ],
+                ],
+              ),
             ),
           ),
         ],
@@ -277,10 +289,15 @@ class _LevelChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(right: 8),
-      child: FilterChip(
-        label: Text(label),
-        selected: selected,
-        onSelected: (_) => onSelected(),
+      child: FocusRing(
+        radius: BorderRadius.circular(VboxRadii.r20),
+        strokeWidth: TvFocusStyle.strokeSmall,
+        scaleOnFocus: 1.0,
+        child: FilterChip(
+          label: Text(label),
+          selected: selected,
+          onSelected: (_) => onSelected(),
+        ),
       ),
     );
   }
