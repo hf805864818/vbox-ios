@@ -52,6 +52,7 @@ import 'kanliao_home_page.dart';
 import 'unsupported_platform_page.dart';
 import 'welfare_spider_home_page.dart';
 import 'welfare_spider_main_page.dart';
+import '../../widgets/input/input.dart';
 
 /// 福利专区首页（远程源版，三栏目 + 平台网格）。
 class WelfareHomePage extends StatefulWidget {
@@ -172,9 +173,10 @@ class _WelfareHomePageState extends State<WelfareHomePage>
               ),
             ),
           ),
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
+          FocusableTap(
             onTap: _exitEditMode,
+            borderRadius: BorderRadius.circular(VboxRadii.r8),
+            semanticLabel: '完成排序',
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
               child: Text(
