@@ -297,6 +297,7 @@ class _LiveTVPageState extends State<LiveTVPage> {
       itemBuilder: (BuildContext context, int index) => _ChannelCard(
         channel: channels[index],
         onTap: () => _openChannel(channels[index]),
+        onLongPress: () => _openEpg(channels[index]),
       ),
     );
   }
@@ -375,10 +376,15 @@ class _CategoryCapsule extends StatelessWidget {
 
 /// 频道卡（对齐 iOS `ChannelGridItem`：16:9 台标封面 + 线路数 + 频道名）。
 class _ChannelCard extends StatelessWidget {
-  const _ChannelCard({required this.channel, required this.onTap});
+  const _ChannelCard({
+    required this.channel,
+    required this.onTap,
+    this.onLongPress,
+  });
 
   final LiveChannel channel;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -387,7 +393,9 @@ class _ChannelCard extends StatelessWidget {
     return Semantics(
       button: true,
       label: '直播频道 ${channel.name}',
-      child: VboxCard(
+      child: GestureDetector(
+        onLongPress: onLongPress,
+        child: VboxCard(
         padding: EdgeInsets.zero,
         radius: VboxRadii.r12,
         onTap: onTap,
@@ -451,6 +459,7 @@ class _ChannelCard extends StatelessWidget {
               ),
             ),
           ],
+        ),
         ),
       ),
     );
