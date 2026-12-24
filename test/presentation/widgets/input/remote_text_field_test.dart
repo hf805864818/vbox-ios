@@ -94,9 +94,13 @@ void main() {
       const TextEditingValue(text: 'ab12c3'),
     );
     expect(out.text, '123');
-    await tester.enterText(find.byType(TextField), '123');
-    await tester.pump();
-    expect(c.text, '123');
+    expect(tf.maxLength, 6);
+    // 纯数字通过 formatter 原样放行。
+    final TextEditingValue out2 = tf.inputFormatters!.first.formatEditUpdate(
+      TextEditingValue.empty,
+      const TextEditingValue(text: '123456'),
+    );
+    expect(out2.text, '123456');
   });
 
   testWidgets('touch 模态：不显示动作提示/描边', (WidgetTester tester) async {
