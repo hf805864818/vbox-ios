@@ -395,7 +395,7 @@ class _DoubanCategoryPageState extends State<DoubanCategoryPage> {
               onTap: () => _openSubject(_items[index]),
             );
           },
-        );
+          ),
         );
       },
     );
@@ -571,10 +571,10 @@ class _DimensionPickerSheet extends StatelessWidget {
                             size: 18, color: scheme.primary)
                         : null,
                     onTap: () => Navigator.of(context).pop(value),
-                  );
+                  ),
                   );
                 },
-              ),
+                ),
               ),
             ),
           ],
