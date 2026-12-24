@@ -15,6 +15,7 @@ import '../../../domain/entities/mdtv/mdtv.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/platform_async_image.dart';
 
 /// 视频卡片（对齐 iOS `MDTVVideoCard`：3:4 封面 + 时长角标 + 标题 + 播放量）。
@@ -51,40 +52,43 @@ class MdtvVideoCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      borderRadius: BorderRadius.circular(VboxRadii.r8),
-      onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          _cover(scheme),
-          const SizedBox(height: VboxSpacing.sm),
-          Text(
-            placeholder ? '加载中...' : title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: VboxTypography.s13,
-              height: 1.25,
-              color: scheme.onSurface,
-            ),
-          ),
-          const SizedBox(height: VboxSpacing.xs),
-          Row(
-            children: <Widget>[
-              Icon(Icons.remove_red_eye_outlined,
-                  size: VboxTypography.s10, color: scheme.onSurfaceVariant),
-              const SizedBox(width: VboxSpacing.xs),
-              Text(
-                '$views',
-                style: TextStyle(
-                  fontSize: VboxTypography.s11,
-                  color: scheme.onSurfaceVariant,
-                ),
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(VboxRadii.r8),
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            _cover(scheme),
+            const SizedBox(height: VboxSpacing.sm),
+            Text(
+              placeholder ? '加载中...' : title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: VboxTypography.s13,
+                height: 1.25,
+                color: scheme.onSurface,
               ),
-            ],
-          ),
-        ],
+            ),
+            const SizedBox(height: VboxSpacing.xs),
+            Row(
+              children: <Widget>[
+                Icon(Icons.remove_red_eye_outlined,
+                    size: VboxTypography.s10, color: scheme.onSurfaceVariant),
+                const SizedBox(width: VboxSpacing.xs),
+                Text(
+                  '$views',
+                  style: TextStyle(
+                    fontSize: VboxTypography.s11,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -162,43 +166,46 @@ class MdtvCategoryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      borderRadius: BorderRadius.circular(VboxRadii.r8),
-      onTap: onTap,
-      child: Column(
-        children: <Widget>[
-          AspectRatio(
-            aspectRatio: 1,
-            child: Container(
-              decoration: BoxDecoration(
-                color: placeholder
-                    ? scheme.surfaceContainerHighest
-                    : scheme.primary.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(VboxRadii.r8),
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(VboxRadii.r8),
+        onTap: onTap,
+        child: Column(
+          children: <Widget>[
+            AspectRatio(
+              aspectRatio: 1,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: placeholder
+                      ? scheme.surfaceContainerHighest
+                      : scheme.primary.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(VboxRadii.r8),
+                ),
+                alignment: Alignment.center,
+                child: placeholder
+                    ? null
+                    : Icon(
+                        Icons.play_circle_fill,
+                        size: VboxTypography.s28,
+                        color: scheme.primary,
+                      ),
               ),
-              alignment: Alignment.center,
-              child: placeholder
-                  ? null
-                  : Icon(
-                      Icons.play_circle_fill,
-                      size: VboxTypography.s28,
-                      color: scheme.primary,
-                    ),
             ),
-          ),
-          const SizedBox(height: VboxSpacing.sm),
-          Text(
-            placeholder ? '分类...' : name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: VboxTypography.s13,
-              fontWeight: FontWeight.w500,
-              color: scheme.onSurface,
+            const SizedBox(height: VboxSpacing.sm),
+            Text(
+              placeholder ? '分类...' : name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: VboxTypography.s13,
+                fontWeight: FontWeight.w500,
+                color: scheme.onSurface,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -227,20 +234,23 @@ class MdtvTagCloud extends StatelessWidget {
       runSpacing: VboxSpacing.sm,
       children: <Widget>[
         for (final MdtvTag tag in tags)
-          Material(
-            color: scheme.primary.withValues(alpha: 0.10),
-            shape: const StadiumBorder(),
-            child: InkWell(
-              borderRadius: VboxRadii.chip,
-              onTap: onTap == null ? null : () => onTap!(tag),
-              child: Padding(
-                padding: VboxSpacing.symmetric(
-                    horizontal: 14, vertical: VboxSpacing.sm),
-                child: Text(
-                  tag.name,
-                  style: TextStyle(
-                    fontSize: VboxTypography.s14,
-                    color: scheme.primary,
+          FocusRing(
+            radius: VboxRadii.chip,
+            child: Material(
+              color: scheme.primary.withValues(alpha: 0.10),
+              shape: const StadiumBorder(),
+              child: InkWell(
+                borderRadius: VboxRadii.chip,
+                onTap: onTap == null ? null : () => onTap!(tag),
+                child: Padding(
+                  padding: VboxSpacing.symmetric(
+                      horizontal: 14, vertical: VboxSpacing.sm),
+                  child: Text(
+                    tag.name,
+                    style: TextStyle(
+                      fontSize: VboxTypography.s14,
+                      color: scheme.primary,
+                    ),
                   ),
                 ),
               ),
@@ -280,34 +290,37 @@ class MdtvVideoGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GridView.builder(
-      padding: const EdgeInsets.all(VboxSpacing.md),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: VboxSpacing.md,
-        crossAxisSpacing: VboxSpacing.md,
-        childAspectRatio: 0.55,
-      ),
-      itemCount: videos.length + (showFooter ? 1 : 0),
-      itemBuilder: (BuildContext context, int index) {
-        if (index >= videos.length) {
-          return const Center(
-            child: Padding(
-              padding: EdgeInsets.all(VboxSpacing.xl),
-              child: CircularProgressIndicator(),
-            ),
+    return RemoteScrollable(
+      axis: Axis.vertical,
+      child: GridView.builder(
+        padding: const EdgeInsets.all(VboxSpacing.md),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          mainAxisSpacing: VboxSpacing.md,
+          crossAxisSpacing: VboxSpacing.md,
+          childAspectRatio: 0.55,
+        ),
+        itemCount: videos.length + (showFooter ? 1 : 0),
+        itemBuilder: (BuildContext context, int index) {
+          if (index >= videos.length) {
+            return const Center(
+              child: Padding(
+                padding: EdgeInsets.all(VboxSpacing.xl),
+                child: CircularProgressIndicator(),
+              ),
+            );
+          }
+          final MdtvVideoItem video = videos[index];
+          return MdtvVideoCard(
+            title: video.title,
+            coverUrl: imageResolver(video.cover),
+            duration: video.duration,
+            views: video.views,
+            placeholder: placeholder,
+            onTap: onOpenVideo == null ? null : () => onOpenVideo!(video),
           );
-        }
-        final MdtvVideoItem video = videos[index];
-        return MdtvVideoCard(
-          title: video.title,
-          coverUrl: imageResolver(video.cover),
-          duration: video.duration,
-          views: video.views,
-          placeholder: placeholder,
-          onTap: onOpenVideo == null ? null : () => onOpenVideo!(video),
-        );
-      },
+        },
+      ),
     );
   }
 }
