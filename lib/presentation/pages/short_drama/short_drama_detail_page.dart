@@ -123,6 +123,9 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
     super.initState();
     _uc = context.read<DetailPlaybackUseCases>();
     _loadDetail();
+    // 推荐与详情**并行**加载（对齐 iOS onAppear 里 loadDetail + loadRecommendIfNeeded）：
+    // 不再等详情逐源回退结束才发推荐请求，首屏更快。
+    unawaited(_loadRecommend());
   }
 
   // ─────────────── 展示字段（对齐 iOS detailItem ?? drama 兜底）───────────────
@@ -158,10 +161,7 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
     //    时恒为 true —— 故正常流程**总会**进入加载分支；本页同口径。
     final bool contentEmpty = _detail?.vod.vodContent?.isEmpty ?? true;
     if (!(_episodes.isEmpty || contentEmpty)) {
-      if (mounted) {
-        setState(() => _loading = false);
-        unawaited(_loadRecommend());
-      }
+      if (mounted) setState(() => _loading = false);
       return;
     }
 
@@ -181,13 +181,11 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
           _selectedIndex = 0;
           _loading = false;
         });
-        unawaited(_loadRecommend());
         return;
       }
     }
     if (!mounted) return;
     setState(() => _loading = false);
-    unawaited(_loadRecommend());
   }
 
   // ─────────────── 猜你喜欢（同类型短剧推荐）───────────────
@@ -217,65 +215,80 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
   /// 当前短剧条目（详情优先，字段最全）。
   VodItem get _current => _detail?.vod ?? _drama;
 
-  /// 加载「猜你喜欢」候选：同源同分类优先，其余短剧源跨源补齐（每源 1 页）。
+  /// 加载「猜你喜欢」候选：**主源出一屏 → 跨源后台并发补齐**（渐进式）。
+  ///
+  /// 之前：串行等 3 个短剧源分类接口 → 首屏要等 3 个 RTT（实测明显偏慢）。
+  /// 现在：主源结果一到立即渲染（1 个 RTT）；其余短剧源并发后台拉取，
+  /// 回来后只补进候选池并重排（不打断当前展示，避免闪动）。
   Future<void> _loadRecommend() async {
     final ContentBrowseUseCases? browse = _browseUc();
     final ShortDramaSource? cur = _currentSource;
     if (browse == null || cur == null) return; // 宿主未注入 / 无短剧源 → 区块隐藏
     if (mounted) setState(() => _recommendLoading = true);
     try {
-      final List<VodItem> raw = <VodItem>[];
-      // 主源：同源同分类 1 页（按源+分类缓存）。
+      // ① 主源：同源同分类 1 页（命中缓存直接用）。
       final String cacheKey = '${cur.siteKey}::${cur.categoryId}';
-      final List<VodItem>? cached = _recommendCache[cacheKey];
-      if (cached != null) {
-        raw.addAll(cached);
-      } else {
-        final List<VodItem> first = await _fetchCategory(browse, cur);
-        if (first.isNotEmpty) {
-          raw.addAll(first);
-          _recommendCache[cacheKey] = first;
-        }
+      List<VodItem> base = _recommendCache[cacheKey] ?? const <VodItem>[];
+      if (base.isEmpty) {
+        base = await _fetchCategory(browse, cur);
+        if (base.isNotEmpty) _recommendCache[cacheKey] = base;
       }
-      // 跨源：其余短剧源（最多 2 个）各拉 1 页补齐候选池。
-      int others = 0;
-      // 同一站点只保留一个源，避免重复请求同一分类列表。
+      if (!mounted) return;
+      _applyRecommend(base, pick: true);
+
+      // ② 跨源：其余短剧源（最多 2 个不同站点）并发补齐，不阻塞首屏。
+      final List<ShortDramaSource> others = <ShortDramaSource>[];
       final Set<String> seenSites = <String>{cur.siteKey};
       for (final ShortDramaSource s in _orderedSources()) {
-        if (others >= 2) break;
+        if (others.length >= 2) break;
         if (s.id == cur.id) continue;
         if (!seenSites.add(s.siteKey)) continue;
-        others++;
-        raw.addAll(await _fetchCategory(browse, s));
+        others.add(s);
       }
-      if (!mounted) return;
-      // 候选无类型名 → 回填类型名（主源用当前类型，跨源用其源分类名）。
-      final String typeName = _currentTypeName ?? cur.categoryName;
-      final List<VodItem> typed = <VodItem>[
-        for (final VodItem v in raw)
-          v.vodTypeName == null || v.vodTypeName!.isEmpty
-              ? v.withVodTypeName(typeName)
-              : v,
-      ];
-      final List<VodItem> ranked = ShortDramaRecommend.rank(
-        current: _current,
-        candidates: typed,
-        currentType: typeName,
-        random: _rng,
+      if (others.isEmpty) return;
+      final List<List<VodItem>> results = await Future.wait<List<VodItem>>(
+        others.map((ShortDramaSource s) => _fetchCategory(browse, s)),
       );
       if (!mounted) return;
-      setState(() {
-        _recommendPool = ranked;
+      final List<VodItem> more = <VodItem>[
+        for (final List<VodItem> l in results) ...l,
+      ];
+      if (more.isEmpty) return;
+      _applyRecommend(<VodItem>[...base, ...more],
+          pick: _recommendItems.isEmpty);
+    } catch (_) {
+      if (mounted) setState(() => _recommendLoading = false);
+    }
+  }
+
+  /// 合并候选 → 回填类型 → 打分排序 → 写入候选池（[pick] 为真时同时抽一批展示）。
+  void _applyRecommend(List<VodItem> raw, {required bool pick}) {
+    // 候选无类型名 → 回填类型名（保证同类/跨源匹配有依据）。
+    final String typeName =
+        _currentTypeName ?? _currentSource?.categoryName ?? '';
+    final List<VodItem> typed = <VodItem>[
+      for (final VodItem v in raw)
+        v.vodTypeName == null || v.vodTypeName!.isEmpty
+            ? v.withVodTypeName(typeName)
+            : v,
+    ];
+    final List<VodItem> ranked = ShortDramaRecommend.rank(
+      current: _current,
+      candidates: typed,
+      currentType: typeName,
+      random: _rng,
+    );
+    setState(() {
+      _recommendPool = ranked;
+      if (pick) {
         _recommendItems = ShortDramaRecommend.pick(
           ranked: ranked,
           count: ShortDramaRecommend.batchSize,
           random: _rng,
         );
-        _recommendLoading = false;
-      });
-    } catch (_) {
-      if (mounted) setState(() => _recommendLoading = false);
-    }
+      }
+      _recommendLoading = false;
+    });
   }
 
   Future<List<VodItem>> _fetchCategory(
