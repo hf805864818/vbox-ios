@@ -1,4 +1,4 @@
-﻿/// 输入适配：焦点可视反馈（批次 B 补充 · TV 遥控可用性；P0 焦点视觉接入）。
+/// 输入适配：焦点可视反馈（批次 B 补充 · TV 遥控可用性；P0 焦点视觉接入）。
 ///
 /// 规格：`docs/Flutter_TV遥控全量覆盖与输入修复开发方案_v1.1.md` §三·五。
 ///
@@ -94,6 +94,8 @@ class _FocusableTapState extends State<FocusableTap> {
     if (focused && widget.ensureVisible) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
+        // 无 Scrollable 祖先时 ensureVisible 会抛错（弹窗/固定布局常见）→ 跳过。
+        if (Scrollable.maybeOf(context) == null) return;
         Scrollable.ensureVisible(
           context,
           duration: TvFocusStyle.duration,
