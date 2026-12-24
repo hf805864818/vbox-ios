@@ -410,6 +410,22 @@ class _WelfareVideoBridgePageState extends State<WelfareVideoBridgePage> {
 
   @override
   Widget build(BuildContext context) {
+    final bool panelOpen = _showLinePanel || _showSelectPanel;
+    return PopScope(
+      canPop: !panelOpen,
+      onPopInvokedWithResult: (bool didPop, Object? _) {
+        if (!didPop && mounted) {
+          setState(() {
+            _showLinePanel = false;
+            _showSelectPanel = false;
+          });
+        }
+      },
+      child: _buildScaffold(context),
+    );
+  }
+
+  Widget _buildScaffold(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('播放'), centerTitle: true),
       body: Stack(
