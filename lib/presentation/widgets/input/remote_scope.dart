@@ -88,9 +88,14 @@ class RemoteScope extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool remote = context.select<UiFormController, bool>(
-      (UiFormController c) => c.modality == InputModality.remote,
-    );
+    bool remote;
+    try {
+      remote = context.select<UiFormController, bool>(
+        (UiFormController c) => c.modality == InputModality.remote,
+      );
+    } catch (_) {
+      remote = false;
+    }
     if (!remote) return child;
 
     return Builder(
@@ -195,7 +200,11 @@ class _RemoteDismissAction extends Action<DismissIntent> {
 
   @override
   Object? invoke(DismissIntent intent) {
-    final NavigatorState? nav = Navigator.maybeOf(context);
+    // 优先用当前焦点节点所在路由的 Navigator（弹层/二级页 → 逐层 pop）。
+    final BuildContext? focusCtx = FocusManager.instance.primaryFocus?.context;
+    final NavigatorState? nav =
+        (focusCtx != null ? Navigator.maybeOf(focusCtx) : null) ??
+            Navigator.maybeOf(context);
     if (nav != null && nav.canPop()) {
       nav.maybePop();
       return null;
