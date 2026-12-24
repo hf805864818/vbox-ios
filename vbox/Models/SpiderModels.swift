@@ -175,6 +175,11 @@ struct LiveConfig: Codable {
     let urls: [String]?
 }
 
+/// 额外解码键：兼容 `type_name`（分类名）字段。
+private enum VodTypeNameExtraKey: String, CodingKey {
+    case typeName = "type_name"
+}
+
 // MARK: - 视频数据模型
 struct VodCategory: Codable, Identifiable, Equatable {
     var id: String { typeId }
@@ -253,13 +258,17 @@ struct VodItem: Codable, Identifiable {
     /// 点击应进入该条目的二级歌曲列表再选歌播放，而非直接当单曲播放。
     /// 主要用于普通音乐源首页：某些源（如千千/酷狗等）返回的 list 实为榜单列表而非歌曲。
     var musicEntryType: String?
+    /// 分类/类型名（JSON `vod_type` / `type_name`）：用于「猜你喜欢」同类匹配与跨源匹配。
+    /// 缺省 nil（普通源不返回时保持 nil）；对齐 Flutter `VodItem.vodTypeName`。
+    var vodTypeName: String?
 
     init(vodId: String, vodName: String, vodPic: String, vodRemarks: String? = nil,
          vodYear: String? = nil, vodArea: String? = nil, vodDirector: String? = nil,
          vodActor: String? = nil, vodContent: String? = nil, vodPlayFrom: String? = nil,
          vodPlayUrl: String? = nil, customHeaders: [String: String]? = nil, engineKey: String? = nil,
          metaDuration: Int? = nil, albumName: String? = nil, availQualities: [String] = [],
-         musicPlatform: String? = nil, lxMusicInfo: String? = nil, musicEntryType: String? = nil) {
+         musicPlatform: String? = nil, lxMusicInfo: String? = nil, musicEntryType: String? = nil,
+         vodTypeName: String? = nil) {
         self.vodId = vodId
         self.vodName = vodName
         self.vodPic = vodPic
@@ -279,6 +288,7 @@ struct VodItem: Codable, Identifiable {
         self.musicPlatform = musicPlatform
         self.lxMusicInfo = lxMusicInfo
         self.musicEntryType = musicEntryType
+        self.vodTypeName = vodTypeName
     }
 
     /// 容错解码：兼容 JSON 中字段为字符串或数字（Int/Double）两种情况，取不到返回 nil。
@@ -306,6 +316,7 @@ struct VodItem: Codable, Identifiable {
         case engineKey
         case metaDuration, albumName, availQualities, musicPlatform, lxMusicInfo
         case musicEntryType
+        case vodTypeName = "vod_type"
     }
 
     /// 显式解码：新增元数据字段全部 decodeIfPresent/默认回退，
@@ -333,6 +344,16 @@ struct VodItem: Codable, Identifiable {
         musicPlatform = try c.decodeIfPresent(String.self, forKey: .musicPlatform)
         lxMusicInfo = try c.decodeIfPresent(String.self, forKey: .lxMusicInfo)
         musicEntryType = try c.decodeIfPresent(String.self, forKey: .musicEntryType)
+        // 容错：vod_type / type_name 可能为数字或缺省，一律不抛。
+        var rawType: String? = (try? c.decodeIfPresent(String.self, forKey: .vodTypeName)) ?? nil
+        if rawType == nil || rawType?.isEmpty == true {
+            if let extra = try? decoder.container(keyedBy: VodTypeNameExtraKey.self),
+               let t2 = (try? extra.decodeIfPresent(String.self, forKey: .typeName)) ?? nil,
+               !t2.isEmpty {
+                rawType = t2
+            }
+        }
+        vodTypeName = (rawType?.isEmpty ?? true) ? nil : rawType
     }
 }
 
