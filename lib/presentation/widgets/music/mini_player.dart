@@ -19,8 +19,10 @@ import 'package:flutter/material.dart';
 import '../../../domain/entities/music/music.dart';
 import '../../../platform/player/music_player.dart';
 import '../../theme/tokens/colors.dart';
+import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../input/input.dart';
 import '../platform_async_image.dart';
 
 /// 音乐迷你播放器浮层。
@@ -175,7 +177,6 @@ class _MiniPlayerBarState extends State<MiniPlayerBar> {
                   child: GestureDetector(
                     key: const ValueKey<String>('mini_player_bar'),
                     behavior: HitTestBehavior.opaque,
-                    onTap: _onTap,
                     onPanStart: (_) => setState(() => _isDragging = true),
                     onPanUpdate: (DragUpdateDetails d) =>
                         setState(() => _dragOffset += d.delta),
@@ -186,7 +187,13 @@ class _MiniPlayerBarState extends State<MiniPlayerBar> {
                         _dragOffset = Offset.zero;
                       });
                     },
-                    child: _buildBar(context, song, barHeight, reveal),
+                    // 遥控：点击主体（OK/Enter）展开全屏；左右滑/上下拖仍走外层手势识别。
+                    child: FocusableTap(
+                      onTap: _onTap,
+                      borderRadius: BorderRadius.circular(VboxRadii.r12),
+                      semanticLabel: '展开播放器',
+                      child: _buildBar(context, song, barHeight, reveal),
+                    ),
                   ),
                 ),
               ],
