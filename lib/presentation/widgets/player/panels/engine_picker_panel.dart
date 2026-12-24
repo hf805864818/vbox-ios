@@ -47,9 +47,9 @@ class EnginePickerPanel extends StatelessWidget {
       color: VboxColors.playerPanelBackground,
       borderRadius: BorderRadius.circular(VboxRadii.r10),
       clipBehavior: Clip.antiAlias,
-      child: SingleChildScrollView(
-        child: RemoteScrollable(
+      child: RemoteScrollable(
           axis: Axis.vertical,
+          child: SingleChildScrollView(
           child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
