@@ -23,6 +23,7 @@ import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
 import 'push_play_detail_page.dart';
+import '../../widgets/input/input.dart';
 
 /// 推送播放播放回调（url + 标题 → 打开并播放；测试注入）。
 typedef PushPlayHandler = Future<void> Function(String url, String title);
@@ -452,8 +453,10 @@ class _PushPlayPageState extends State<PushPlayPage> {
 
   Widget _editItemCard(PushPlayItem item, ColorScheme scheme) {
     final bool isSelected = _selected.contains(item.id);
-    return GestureDetector(
+    return FocusableTap(
       onTap: () => _toggleSelection(item),
+      borderRadius: BorderRadius.circular(VboxRadii.r12),
+      semanticLabel: item.title,
       child: Container(
         padding: const EdgeInsets.all(VboxSpacing.md),
         decoration: BoxDecoration(
