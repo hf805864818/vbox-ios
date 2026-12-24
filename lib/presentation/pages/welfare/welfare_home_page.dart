@@ -353,14 +353,15 @@ class _WelfareHomePageState extends State<WelfareHomePage>
       final Map<String, WelfarePlatform> byKey = <String, WelfarePlatform>{
         for (final WelfarePlatform p in platforms) p.platformKey: p,
       };
-      return SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(
-          VboxSpacing.lg,
-          VboxSpacing.sm,
-          VboxSpacing.lg,
-          100,
-        ),
-        child: VboxWelfarePlatformGrid(
+      return RemoteScrollable(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(
+            VboxSpacing.lg,
+            VboxSpacing.sm,
+            VboxSpacing.lg,
+            100,
+          ),
+          child: VboxWelfarePlatformGrid(
           platforms: platforms
               .map((WelfarePlatform p) => VboxWelfarePlatform(
                     name: p.name,
@@ -373,7 +374,8 @@ class _WelfareHomePageState extends State<WelfareHomePage>
             if (target != null) _onPlatformTap(target);
           },
           // 长按进入编辑排序（对齐 iOS `onLongPressGesture` 0.5s）。
-          onLongPress: _enterEditMode,
+            onLongPress: _enterEditMode,
+          ),
         ),
       );
     }
@@ -764,7 +766,9 @@ class _SortablePlatformGridState extends State<_SortablePlatformGrid> {
           key: _boxKey,
           clipBehavior: Clip.none,
           children: <Widget>[
-            GridView.builder(
+            RemoteScrollable(
+              controller: widget.controller,
+              child: GridView.builder(
               controller: widget.controller,
               padding: const EdgeInsets.fromLTRB(
                 _hPadding,
@@ -796,6 +800,7 @@ class _SortablePlatformGridState extends State<_SortablePlatformGrid> {
                   ),
                 );
               },
+              ),
             ),
             // 浮卡（跟手渲染，浮在所有格之上；对齐 iOS zIndex 999）。
             if (_dragIndex != null) _buildFloatingCard(),
