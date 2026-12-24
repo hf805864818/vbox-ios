@@ -108,7 +108,15 @@ class RemoteScrollable extends StatelessWidget {
 
     // 几何邻居探测：在当前焦点所在的最近的 FocusTraversalGroup scope 里找
     // “焦点矩形在该方向上仍有候选可聚焦节点”的邻居。若存在 → 交给框架移动焦点。
-    if (_hasNeighborInDirection(focusCtx, focused, down, up, right, left)) {
+    if (_hasNeighborInDirection(
+      focusCtx,
+      focused,
+      down,
+      up,
+      right,
+      left,
+      pos,
+    )) {
       return KeyEventResult.ignored;
     }
 
@@ -193,9 +201,21 @@ class RemoteScrollable extends StatelessWidget {
     bool up,
     bool right,
     bool left,
+    ScrollPosition pos,
   ) {
     final FocusScopeNode? scope = focused.nearestScope;
     if (scope == null) return false;
+    // 视口矩形：只有落在视口内的候选才算“可到达的邻居”。ListView 的 cacheExtent
+    // 会构建视口外的项，它们虽在焦点树里却不可见——若把它们当邻居，框架会把焦点
+    // 移到屏外且列表永不滚动。
+    Rect? viewport;
+    final ScrollContext sc = pos.context;
+    if (sc is ScrollableState) {
+      final RenderObject? vro = sc.context.findRenderObject();
+      if (vro is RenderBox && vro.hasSize && vro.attached) {
+        viewport = vro.localToGlobal(Offset.zero) & vro.size;
+      }
+    }
     final RenderObject? focusedRo = focused.context?.findRenderObject();
     if (focusedRo is! RenderBox || !focusedRo.hasSize) return false;
     final Offset origin = focusedRo.localToGlobal(Offset.zero);
@@ -209,6 +229,8 @@ class RemoteScrollable extends StatelessWidget {
       final Offset o = ro.localToGlobal(Offset.zero);
       final Rect r = o & ro.size;
       if (r.width < 1 || r.height < 1) return false;
+      // 视口外的节点不算（焦点不能移到看不见的位置）。
+      if (viewport != null && !viewport.overlaps(r)) return false;
       // 仅看同一主轴方向且有足够位移的节点。
       if (down) return r.top >= cur.bottom - 2;
       if (up) return r.bottom <= cur.top + 2;
