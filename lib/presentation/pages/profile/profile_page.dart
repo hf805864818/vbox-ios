@@ -734,7 +734,7 @@ class _WatchHistorySectionState extends State<_WatchHistorySection>
   Widget _poster(ColorScheme scheme, HistoryItem item) {
     return FocusableTap(
       onTap: () => _handleTap(item),
-      borderRadius: BorderRadius.circular(VboxRadii.button),
+      borderRadius: VboxRadii.button,
       semanticLabel: item.name,
       scaleOnFocus: TvFocusStyle.scaleLarge,
       child: Column(
