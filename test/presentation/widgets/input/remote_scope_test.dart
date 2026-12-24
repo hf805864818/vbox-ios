@@ -79,26 +79,37 @@ void main() {
   });
 
   group('RemoteScope 键位', () {
-    testWidgets('方向键移动焦点 + select 激活 + goBack 逐层返回', (WidgetTester tester) async {
+    testWidgets('方向键移动焦点 + select 激活 + Back 逐层返回', (WidgetTester tester) async {
       int activated = 0;
       await tester.pumpWidget(_host(
         RemoteScope(
-          child: Navigator(
-            onGenerateRoute: (RouteSettings s) => MaterialPageRoute<void>(
+          child: MaterialApp(
+            home: Builder(
               builder: (BuildContext ctx) => Column(
+                mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
                   FocusableTap(
                     autofocus: true,
                     onTap: () => Navigator.of(ctx).push(
                       MaterialPageRoute<void>(
-                        builder: (BuildContext _) => FocusableTap(
-                          autofocus: true,
-                          onTap: () => activated++,
-                          child: const SizedBox(width: 100, height: 40),
+                        builder: (BuildContext _) => Scaffold(
+                          body: FocusableTap(
+                            autofocus: true,
+                            onTap: () => activated++,
+                            child: const SizedBox(
+                              width: 120,
+                              height: 48,
+                              child: Text('第二页按钮'),
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                    child: const SizedBox(width: 100, height: 40, child: Text('第一项')),
+                    child: const SizedBox(
+                      width: 120,
+                      height: 48,
+                      child: Text('第一项'),
+                    ),
                   ),
                 ],
               ),
@@ -112,13 +123,14 @@ void main() {
       // select → 打开二级页并自动聚焦其首项
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
+      expect(find.text('第二页按钮'), findsOneWidget);
+
       // 二级页 select → activated++
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(activated, 1);
 
-      // Back（测试环境的 known physical keys 无 goBack 物理键 → 用 escape；
-      // RemoteScope 对 goBack/browserBack/escape 都绑定 DismissIntent）→ 关闭二级页
+      // Back（测试环境用 escape；RemoteScope 对 goBack/browserBack/escape 均绑 DismissIntent）→ 关闭二级页
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.text('第一项'), findsOneWidget);
