@@ -189,7 +189,9 @@ class _ErrorScaffold extends StatelessWidget {
     return ColoredBox(
       color: Colors.black.withValues(alpha: 0.82),
       child: Center(
-        child: SingleChildScrollView(
+        child: RemoteScrollable(
+          axis: Axis.vertical,
+          child: SingleChildScrollView(
           padding: VboxSpacing.symmetric(horizontal: VboxSpacing.xxl),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -246,6 +248,7 @@ class _ErrorScaffold extends StatelessWidget {
             ],
           ),
         ),
+        ),
       ),
     );
   }
@@ -269,7 +272,9 @@ class _DebugLogs extends StatelessWidget {
           borderRadius: VboxRadii.card,
           border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
         ),
-        child: SingleChildScrollView(
+        child: RemoteScrollable(
+          axis: Axis.vertical,
+          child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
@@ -288,6 +293,7 @@ class _DebugLogs extends StatelessWidget {
                 ),
             ],
           ),
+        ),
         ),
       ),
     );
