@@ -8,8 +8,10 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../../domain/entities/live/live.dart';
+import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 
 /// EPG 拉取回调（channel + day → 节目单）。
 typedef EpgFetchHandler = Future<List<EpgProgram>> Function(
@@ -78,14 +80,17 @@ class _EpgSheetState extends State<EpgSheet> {
             Padding(
               padding: const EdgeInsets.fromLTRB(
                   VboxSpacing.lg, 0, VboxSpacing.lg, VboxSpacing.md),
-              child: SegmentedButton<EpgDay>(
-                segments: EpgDay.values
-                    .map((EpgDay d) =>
-                        ButtonSegment<EpgDay>(value: d, label: Text(d.label)))
-                    .toList(growable: false),
-                selected: <EpgDay>{_day},
-                onSelectionChanged: (Set<EpgDay> selection) =>
-                    _selectDay(selection.first),
+              child: FocusRing(
+                radius: BorderRadius.circular(VboxRadii.r8),
+                child: SegmentedButton<EpgDay>(
+                  segments: EpgDay.values
+                      .map((EpgDay d) =>
+                          ButtonSegment<EpgDay>(value: d, label: Text(d.label)))
+                      .toList(growable: false),
+                  selected: <EpgDay>{_day},
+                  onSelectionChanged: (Set<EpgDay> selection) =>
+                      _selectDay(selection.first),
+                ),
               ),
             ),
             Expanded(child: _body(scheme)),
@@ -113,9 +118,12 @@ class _EpgSheetState extends State<EpgSheet> {
               ),
             ),
           ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('完成'),
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r8),
+            child: TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('完成'),
+            ),
           ),
         ],
       ),
@@ -129,44 +137,47 @@ class _EpgSheetState extends State<EpgSheet> {
     if (_programs.isEmpty) {
       return _empty(scheme);
     }
-    return ListView.separated(
-      padding: VboxSpacing.symmetric(
-          horizontal: VboxSpacing.lg, vertical: VboxSpacing.sm),
-      itemCount: _programs.length,
-      separatorBuilder: (BuildContext context, int index) =>
-          const Divider(height: 1),
-      itemBuilder: (BuildContext context, int index) {
-        final EpgProgram program = _programs[index];
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: VboxSpacing.sm),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              SizedBox(
-                width: 56,
-                child: Text(
-                  program.time,
-                  style: const TextStyle(
-                    fontSize: VboxTypography.s15,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.orange,
+    return RemoteScrollable(
+      axis: Axis.vertical,
+      child: ListView.separated(
+        padding: VboxSpacing.symmetric(
+            horizontal: VboxSpacing.lg, vertical: VboxSpacing.sm),
+        itemCount: _programs.length,
+        separatorBuilder: (BuildContext context, int index) =>
+            const Divider(height: 1),
+        itemBuilder: (BuildContext context, int index) {
+          final EpgProgram program = _programs[index];
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: VboxSpacing.sm),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                SizedBox(
+                  width: 56,
+                  child: Text(
+                    program.time,
+                    style: const TextStyle(
+                      fontSize: VboxTypography.s15,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.orange,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: VboxSpacing.md),
-              Expanded(
-                child: Text(
-                  program.title,
-                  style: TextStyle(
-                    fontSize: VboxTypography.s15,
-                    color: scheme.onSurface,
+                const SizedBox(width: VboxSpacing.md),
+                Expanded(
+                  child: Text(
+                    program.title,
+                    style: TextStyle(
+                      fontSize: VboxTypography.s15,
+                      color: scheme.onSurface,
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        );
-      },
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 
