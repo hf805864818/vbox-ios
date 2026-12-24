@@ -660,7 +660,9 @@ class _SearchPageState extends State<SearchPage> {
         // 日志区（对齐 iOS L1440-L1463：9pt 等宽、前缀着色、滚动到底部）。
         SizedBox(
           height: 120,
-          child: ListView.builder(
+          child: RemoteScrollable(
+            axis: Axis.vertical,
+            child: ListView.builder(
             // reverse 让最新日志恒定贴底（等价 iOS onChange scrollTo(last)）。
             reverse: true,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -677,6 +679,7 @@ class _SearchPageState extends State<SearchPage> {
                 ),
               );
             },
+            ),
           ),
         ),
         // 右下角导出（对齐 iOS L1466-L1479）。
@@ -684,15 +687,18 @@ class _SearchPageState extends State<SearchPage> {
           padding: const EdgeInsets.fromLTRB(10, 0, 10, 5),
           child: Align(
             alignment: Alignment.centerRight,
-            child: InkWell(
-              onTap: _exportDebugLogs,
-              borderRadius: BorderRadius.circular(4),
-              child: Padding(
-                padding: const EdgeInsets.all(2),
-                child: Icon(
-                  Icons.ios_share,
-                  size: 12,
-                  color: scheme.onSurfaceVariant,
+            child: FocusRing(
+              radius: BorderRadius.circular(VboxRadii.r4),
+              child: InkWell(
+                onTap: _exportDebugLogs,
+                borderRadius: BorderRadius.circular(4),
+                child: Padding(
+                  padding: const EdgeInsets.all(2),
+                  child: Icon(
+                    Icons.ios_share,
+                    size: 12,
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
               ),
             ),
@@ -850,7 +856,9 @@ class _SearchPageState extends State<SearchPage> {
     return SizedBox(
       width: 36,
       height: 36,
-      child: Material(
+      child: FocusRing(
+        radius: BorderRadius.circular(VboxRadii.r10),
+        child: Material(
         color: scheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(10),
         clipBehavior: Clip.antiAlias,
@@ -861,6 +869,7 @@ class _SearchPageState extends State<SearchPage> {
             size: 18,
             color: VboxColors.brandRed,
           ),
+        ),
         ),
       ),
     );
@@ -873,17 +882,20 @@ class _SearchPageState extends State<SearchPage> {
       child: SizedBox(
         width: 40,
         height: 36,
-        child: FilledButton(
-          onPressed: () => _submit(_controller.text),
-          style: FilledButton.styleFrom(
-            backgroundColor: VboxColors.brandRed,
-            foregroundColor: Colors.white,
-            padding: EdgeInsets.zero,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
+        child: FocusRing(
+          radius: BorderRadius.circular(VboxRadii.r10),
+          child: FilledButton(
+            onPressed: () => _submit(_controller.text),
+            style: FilledButton.styleFrom(
+              backgroundColor: VboxColors.brandRed,
+              foregroundColor: Colors.white,
+              padding: EdgeInsets.zero,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
             ),
+            child: const Icon(Icons.arrow_forward, size: 18),
           ),
-          child: const Icon(Icons.arrow_forward, size: 18),
         ),
       ),
     );
@@ -1068,13 +1080,16 @@ class _SearchPageState extends State<SearchPage> {
                   ),
                 ),
               ),
-              TextButton(
-                onPressed: _clearHistory,
-                // 对齐 iOS：`清空` 固定品牌红（`Color(hex: "E11D48")`）。
-                style: TextButton.styleFrom(
-                  foregroundColor: VboxColors.brandRed,
+              FocusRing(
+                radius: VboxRadii.button,
+                child: TextButton(
+                  onPressed: _clearHistory,
+                  // 对齐 iOS：`清空` 固定品牌红（`Color(hex: "E11D48")`）。
+                  style: TextButton.styleFrom(
+                    foregroundColor: VboxColors.brandRed,
+                  ),
+                  child: const Text('清空'),
                 ),
-                child: const Text('清空'),
               ),
             ],
           ),
@@ -1416,7 +1431,9 @@ class _DoubanCardRow extends StatelessWidget {
         ? subject.cardSubtitle!
         : subject.genreText;
 
-    return InkWell(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r12),
+      child: InkWell(
       onTap: onTap,
       borderRadius: VboxRadii.button,
       child: Container(
@@ -1516,6 +1533,7 @@ class _DoubanCardRow extends StatelessWidget {
           ],
         ),
       ),
+      ),
     );
   }
 }
@@ -1558,7 +1576,9 @@ class _ResultCard extends StatelessWidget {
     final String? actor = _nonEmptyText(vod.vodActor);
     final String? source = _nonEmptyText(vod.vodRemarks);
 
-    return InkWell(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      child: InkWell(
       onTap: onTap,
       borderRadius: VboxRadii.button,
       child: Container(
@@ -1653,6 +1673,7 @@ class _ResultCard extends StatelessWidget {
           ],
         ),
       ),
+      ),
     );
   }
 }
@@ -1727,7 +1748,9 @@ class _SourceLabel extends StatelessWidget {
         name.replaceFirst('☁️', '').trim();
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
-      child: InkWell(
+      child: FocusRing(
+        radius: BorderRadius.circular(VboxRadii.r8),
+        child: InkWell(
         onTap: onTap,
         borderRadius: VboxRadii.button,
         child: Container(
@@ -1766,6 +1789,7 @@ class _SourceLabel extends StatelessWidget {
               ),
             ],
           ),
+        ),
         ),
       ),
     );
@@ -1963,7 +1987,13 @@ class _ErrorRetry extends StatelessWidget {
             const SizedBox(height: 12),
             Text(message, textAlign: TextAlign.center),
             const SizedBox(height: 12),
-            FilledButton.tonal(onPressed: onRetry, child: const Text('重试')),
+            FocusRing(
+              radius: VboxRadii.button,
+              child: FilledButton.tonal(
+                onPressed: onRetry,
+                child: const Text('重试'),
+              ),
+            ),
           ],
         ),
       ),
