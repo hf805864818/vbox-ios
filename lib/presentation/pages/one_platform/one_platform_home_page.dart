@@ -16,6 +16,7 @@ import '../../../domain/entities/one_platform/one_platform.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import 'one_platform_album_detail_page.dart';
 import 'one_platform_controller.dart';
 import 'one_platform_settings_page.dart';
@@ -124,23 +125,27 @@ class _OnePlatformHomePageState extends State<OnePlatformHomePage> {
           ),
           const Divider(height: 1),
           Expanded(
-            child: PageView.builder(
-              controller: _pageController,
-              itemCount: tabs.length,
-              onPageChanged: (int i) => setState(() => _selectedTab = i),
-              itemBuilder: (BuildContext context, int index) {
-                switch (index) {
-                  case 0:
-                    return _DiscoveryTab(
-                        controller: _controller, onOpenVideo: _openVideo);
-                  case 1:
-                    return _DailyTab(
-                        controller: _controller, onOpenVideo: _openVideo);
-                  default:
-                    return _AlbumTab(
-                        controller: _controller, onOpenAlbum: _openAlbum);
-                }
-              },
+            child: RemoteScrollable(
+              axis: Axis.horizontal,
+              pageController: _pageController,
+              child: PageView.builder(
+                controller: _pageController,
+                itemCount: tabs.length,
+                onPageChanged: (int i) => setState(() => _selectedTab = i),
+                itemBuilder: (BuildContext context, int index) {
+                  switch (index) {
+                    case 0:
+                      return _DiscoveryTab(
+                          controller: _controller, onOpenVideo: _openVideo);
+                    case 1:
+                      return _DailyTab(
+                          controller: _controller, onOpenVideo: _openVideo);
+                    default:
+                      return _AlbumTab(
+                          controller: _controller, onOpenAlbum: _openAlbum);
+                  }
+                },
+              ),
             ),
           ),
         ],
@@ -170,38 +175,42 @@ class _OneTabBar extends StatelessWidget {
         children: <Widget>[
           for (int i = 0; i < tabs.length; i++)
             Expanded(
-              child: InkWell(
-                onTap: () => onTap(i),
-                child: Padding(
-                  padding: const EdgeInsets.only(top: VboxSpacing.sm),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(
-                        tabs[i],
-                        style: TextStyle(
-                          fontSize: VboxTypography.s15,
-                          fontWeight: selectedIndex == i
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          color: selectedIndex == i
-                              ? scheme.primary
-                              : scheme.onSurfaceVariant,
+              child: FocusRing(
+                radius: BorderRadius.circular(VboxRadii.r8),
+                child: InkWell(
+                  onTap: () => onTap(i),
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: VboxSpacing.sm),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text(
+                          tabs[i],
+                          style: TextStyle(
+                            fontSize: VboxTypography.s15,
+                            fontWeight: selectedIndex == i
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                            color: selectedIndex == i
+                                ? scheme.primary
+                                : scheme.onSurfaceVariant,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: VboxSpacing.sm),
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        width: VboxTypography.s24,
-                        height: 3,
-                        decoration: BoxDecoration(
-                          color: selectedIndex == i
-                              ? scheme.primary
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(VboxRadii.r4),
+                        const SizedBox(height: VboxSpacing.sm),
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          width: VboxTypography.s24,
+                          height: 3,
+                          decoration: BoxDecoration(
+                            color: selectedIndex == i
+                                ? scheme.primary
+                                : Colors.transparent,
+                            borderRadius:
+                                BorderRadius.circular(VboxRadii.r4),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
