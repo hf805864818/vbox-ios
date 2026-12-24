@@ -16,6 +16,7 @@ import '../../../domain/entities/one_platform/one_platform.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/platform_async_image.dart';
 import '../../widgets/skeleton_shimmer.dart';
 
@@ -66,51 +67,54 @@ class OneVideoCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final String? score = rating;
-    return InkWell(
-      borderRadius: BorderRadius.circular(VboxRadii.r8),
-      onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          _cover(scheme),
-          const SizedBox(height: VboxSpacing.sm),
-          Text(
-            placeholder ? '加载中...' : title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: VboxTypography.s13,
-              fontWeight: FontWeight.w500,
-              height: 1.25,
-              color: scheme.onSurface,
-            ),
-          ),
-          const SizedBox(height: VboxSpacing.xs),
-          Row(
-            children: <Widget>[
-              Icon(Icons.remove_red_eye_outlined,
-                  size: VboxTypography.s10, color: scheme.onSurfaceVariant),
-              const SizedBox(width: VboxSpacing.xs),
-              Text(
-                formatOneCount(views),
-                style: TextStyle(
-                  fontSize: VboxTypography.s11,
-                  color: scheme.onSurfaceVariant,
-                ),
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(VboxRadii.r8),
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            _cover(scheme),
+            const SizedBox(height: VboxSpacing.sm),
+            Text(
+              placeholder ? '加载中...' : title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: VboxTypography.s13,
+                fontWeight: FontWeight.w500,
+                height: 1.25,
+                color: scheme.onSurface,
               ),
-              const Spacer(),
-              if (score != null && score.isNotEmpty)
+            ),
+            const SizedBox(height: VboxSpacing.xs),
+            Row(
+              children: <Widget>[
+                Icon(Icons.remove_red_eye_outlined,
+                    size: VboxTypography.s10, color: scheme.onSurfaceVariant),
+                const SizedBox(width: VboxSpacing.xs),
                 Text(
-                  score,
+                  formatOneCount(views),
                   style: TextStyle(
                     fontSize: VboxTypography.s11,
-                    fontWeight: FontWeight.w700,
-                    color: scheme.tertiary,
+                    color: scheme.onSurfaceVariant,
                   ),
                 ),
-            ],
-          ),
-        ],
+                const Spacer(),
+                if (score != null && score.isNotEmpty)
+                  Text(
+                    score,
+                    style: TextStyle(
+                      fontSize: VboxTypography.s11,
+                      fontWeight: FontWeight.w700,
+                      color: scheme.tertiary,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -195,71 +199,75 @@ class OneAlbumCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      borderRadius: BorderRadius.circular(VboxRadii.r8),
-      onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          ClipRRect(
-            borderRadius: BorderRadius.circular(VboxRadii.r8),
-            child: AspectRatio(
-              aspectRatio: 2 / 3,
-              child: Stack(
-                fit: StackFit.expand,
-                children: <Widget>[
-                  if (placeholder || coverUrl.isEmpty)
-                    // UI-B3 骨架屏动效：静态占位 → 渐变扫光。
-                    ShimmerBox(color: scheme.surfaceContainerHighest)
-                  else
-                    PlatformAsyncImage(
-                      url: coverUrl,
-                      fit: BoxFit.cover,
-                      placeholderColor: scheme.surfaceContainerHighest,
-                      placeholder: Icon(
-                        Icons.collections_bookmark_outlined,
-                        size: VboxTypography.s24,
-                        color: scheme.onSurfaceVariant.withValues(alpha: 0.50),
-                      ),
-                    ),
-                  if (!placeholder && itemCount > 0)
-                    Positioned(
-                      right: VboxSpacing.sm,
-                      bottom: VboxSpacing.sm,
-                      child: Container(
-                        padding: VboxSpacing.symmetric(
-                            horizontal: VboxSpacing.compact, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.60),
-                          borderRadius: VboxRadii.badge,
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(VboxRadii.r8),
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(VboxRadii.r8),
+              child: AspectRatio(
+                aspectRatio: 2 / 3,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: <Widget>[
+                    if (placeholder || coverUrl.isEmpty)
+                      // UI-B3 骨架屏动效：静态占位 → 渐变扫光。
+                      ShimmerBox(color: scheme.surfaceContainerHighest)
+                    else
+                      PlatformAsyncImage(
+                        url: coverUrl,
+                        fit: BoxFit.cover,
+                        placeholderColor: scheme.surfaceContainerHighest,
+                        placeholder: Icon(
+                          Icons.collections_bookmark_outlined,
+                          size: VboxTypography.s24,
+                          color:
+                              scheme.onSurfaceVariant.withValues(alpha: 0.50),
                         ),
-                        child: Text(
-                          '${itemCount}P',
-                          style: const TextStyle(
-                            fontSize: VboxTypography.s10,
-                            fontWeight: FontWeight.w500,
-                            color: Colors.white,
+                      ),
+                    if (!placeholder && itemCount > 0)
+                      Positioned(
+                        right: VboxSpacing.sm,
+                        bottom: VboxSpacing.sm,
+                        child: Container(
+                          padding: VboxSpacing.symmetric(
+                              horizontal: VboxSpacing.compact, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.60),
+                            borderRadius: VboxRadii.badge,
+                          ),
+                          child: Text(
+                            '${itemCount}P',
+                            style: const TextStyle(
+                              fontSize: VboxTypography.s10,
+                              fontWeight: FontWeight.w500,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: VboxSpacing.sm),
-          Text(
-            placeholder ? '加载中...' : title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: VboxTypography.s12,
-              fontWeight: FontWeight.w500,
-              height: 1.25,
-              color: scheme.onSurface,
+            const SizedBox(height: VboxSpacing.sm),
+            Text(
+              placeholder ? '加载中...' : title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: VboxTypography.s12,
+                fontWeight: FontWeight.w500,
+                height: 1.25,
+                color: scheme.onSurface,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -294,35 +302,38 @@ class OneVideoGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GridView.builder(
-      padding: const EdgeInsets.all(VboxSpacing.md),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: VboxSpacing.md,
-        crossAxisSpacing: VboxSpacing.md,
-        childAspectRatio: 0.55,
-      ),
-      itemCount: videos.length + (showFooter ? 1 : 0),
-      itemBuilder: (BuildContext context, int index) {
-        if (index >= videos.length) {
-          return const Center(
-            child: Padding(
-              padding: EdgeInsets.all(VboxSpacing.xl),
-              child: CircularProgressIndicator(),
-            ),
+    return RemoteScrollable(
+      axis: Axis.vertical,
+      child: GridView.builder(
+        padding: const EdgeInsets.all(VboxSpacing.md),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          mainAxisSpacing: VboxSpacing.md,
+          crossAxisSpacing: VboxSpacing.md,
+          childAspectRatio: 0.55,
+        ),
+        itemCount: videos.length + (showFooter ? 1 : 0),
+        itemBuilder: (BuildContext context, int index) {
+          if (index >= videos.length) {
+            return const Center(
+              child: Padding(
+                padding: EdgeInsets.all(VboxSpacing.xl),
+                child: CircularProgressIndicator(),
+              ),
+            );
+          }
+          final OneVideoItem video = videos[index];
+          return OneVideoCard(
+            title: video.title,
+            coverUrl: imageResolver(video.cover),
+            duration: video.duration,
+            views: video.views,
+            rating: video.rating,
+            placeholder: placeholder,
+            onTap: onOpenVideo == null ? null : () => onOpenVideo!(video),
           );
-        }
-        final OneVideoItem video = videos[index];
-        return OneVideoCard(
-          title: video.title,
-          coverUrl: imageResolver(video.cover),
-          duration: video.duration,
-          views: video.views,
-          rating: video.rating,
-          placeholder: placeholder,
-          onTap: onOpenVideo == null ? null : () => onOpenVideo!(video),
-        );
-      },
+        },
+      ),
     );
   }
 }
@@ -356,33 +367,36 @@ class OneAlbumGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GridView.builder(
-      padding: const EdgeInsets.all(VboxSpacing.md),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        mainAxisSpacing: VboxSpacing.md,
-        crossAxisSpacing: VboxSpacing.md,
-        childAspectRatio: 0.52,
-      ),
-      itemCount: albums.length + (showFooter ? 1 : 0),
-      itemBuilder: (BuildContext context, int index) {
-        if (index >= albums.length) {
-          return const Center(
-            child: Padding(
-              padding: EdgeInsets.all(VboxSpacing.lg),
-              child: CircularProgressIndicator(),
-            ),
+    return RemoteScrollable(
+      axis: Axis.vertical,
+      child: GridView.builder(
+        padding: const EdgeInsets.all(VboxSpacing.md),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 3,
+          mainAxisSpacing: VboxSpacing.md,
+          crossAxisSpacing: VboxSpacing.md,
+          childAspectRatio: 0.52,
+        ),
+        itemCount: albums.length + (showFooter ? 1 : 0),
+        itemBuilder: (BuildContext context, int index) {
+          if (index >= albums.length) {
+            return const Center(
+              child: Padding(
+                padding: EdgeInsets.all(VboxSpacing.lg),
+                child: CircularProgressIndicator(),
+              ),
+            );
+          }
+          final OneAlbum album = albums[index];
+          return OneAlbumCard(
+            title: album.title,
+            coverUrl: imageResolver(album.cover),
+            itemCount: album.itemCount,
+            placeholder: placeholder,
+            onTap: onOpenAlbum == null ? null : () => onOpenAlbum!(album),
           );
-        }
-        final OneAlbum album = albums[index];
-        return OneAlbumCard(
-          title: album.title,
-          coverUrl: imageResolver(album.cover),
-          itemCount: album.itemCount,
-          placeholder: placeholder,
-          onTap: onOpenAlbum == null ? null : () => onOpenAlbum!(album),
-        );
-      },
+        },
+      ),
     );
   }
 }
@@ -408,22 +422,26 @@ class OneCategoryChips extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: VboxSpacing.symmetric(
-          horizontal: VboxSpacing.lg, vertical: VboxSpacing.segmentVertical),
-      child: Row(
-        children: <Widget>[
-          for (int i = 0; i < categories.length; i++)
-            Padding(
-              padding: EdgeInsets.only(right: i == categories.length - 1 ? 0 : VboxSpacing.sm),
-              child: _Chip(
-                label: categories[i].name,
-                selected: i == selectedIndex,
-                onTap: onTap == null ? null : () => onTap!(i),
+    return RemoteScrollable(
+      axis: Axis.horizontal,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: VboxSpacing.symmetric(
+            horizontal: VboxSpacing.lg, vertical: VboxSpacing.segmentVertical),
+        child: Row(
+          children: <Widget>[
+            for (int i = 0; i < categories.length; i++)
+              Padding(
+                padding: EdgeInsets.only(
+                    right: i == categories.length - 1 ? 0 : VboxSpacing.sm),
+                child: _Chip(
+                  label: categories[i].name,
+                  selected: i == selectedIndex,
+                  onTap: onTap == null ? null : () => onTap!(i),
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -450,21 +468,25 @@ class OneLineChips extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
-      child: Row(
-        children: <Widget>[
-          for (int i = 0; i < sources.length; i++)
-            Padding(
-              padding: EdgeInsets.only(right: i == sources.length - 1 ? 0 : VboxSpacing.sm),
-              child: _Chip(
-                label: sources[i].name,
-                selected: i == selectedIndex,
-                onTap: onTap == null ? null : () => onTap!(i),
+    return RemoteScrollable(
+      axis: Axis.horizontal,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
+        child: Row(
+          children: <Widget>[
+            for (int i = 0; i < sources.length; i++)
+              Padding(
+                padding: EdgeInsets.only(
+                    right: i == sources.length - 1 ? 0 : VboxSpacing.sm),
+                child: _Chip(
+                  label: sources[i].name,
+                  selected: i == selectedIndex,
+                  onTap: onTap == null ? null : () => onTap!(i),
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -481,23 +503,27 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: selected
-          ? scheme.primary
-          : scheme.onSurfaceVariant.withValues(alpha: 0.15),
-      shape: const StadiumBorder(),
-      child: InkWell(
-        borderRadius: VboxRadii.chip,
-        onTap: onTap,
-        child: Padding(
-          padding: VboxSpacing.symmetric(
-              horizontal: VboxSpacing.inputHorizontal, vertical: VboxSpacing.compact),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: VboxTypography.s13,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
-              color: selected ? scheme.onPrimary : scheme.onSurfaceVariant,
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.capsule),
+      child: Material(
+        color: selected
+            ? scheme.primary
+            : scheme.onSurfaceVariant.withValues(alpha: 0.15),
+        shape: const StadiumBorder(),
+        child: InkWell(
+          borderRadius: VboxRadii.chip,
+          onTap: onTap,
+          child: Padding(
+            padding: VboxSpacing.symmetric(
+                horizontal: VboxSpacing.inputHorizontal,
+                vertical: VboxSpacing.compact),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: VboxTypography.s13,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+                color: selected ? scheme.onPrimary : scheme.onSurfaceVariant,
+              ),
             ),
           ),
         ),
