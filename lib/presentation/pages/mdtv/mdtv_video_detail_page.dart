@@ -197,7 +197,7 @@ class _MdtvVideoDetailPageState extends State<MdtvVideoDetailPage> {
       aspectRatio: 16 / 9,
       child: FocusableTap(
         onTap: _play,
-        borderRadius: BorderRadius.circular(VboxRadii.card),
+        borderRadius: VboxRadii.card,
         semanticLabel: '播放',
         scaleOnFocus: 1.03,
         child: Stack(
