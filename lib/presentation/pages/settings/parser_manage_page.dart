@@ -29,6 +29,7 @@ import 'package:flutter/material.dart';
 import '../../../data/datasources/local/source_governance_store.dart';
 import '../../../domain/entities/source/source_governance.dart';
 import '../../theme/theme.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/vbox/vbox_toast.dart';
 
 /// 解析器管理页。
@@ -69,15 +70,18 @@ class _ParserManagePageState extends State<ParserManagePage> {
       listenable: _store,
       builder: (BuildContext context, Widget? _) => Scaffold(
         appBar: AppBar(title: const Text('解析器管理')),
-        body: ListView(
-          padding: const EdgeInsets.symmetric(vertical: VboxSpacing.xl),
-          children: <Widget>[
-            if (_store.userParsers.isEmpty)
-              _buildEmpty(context)
-            else
-              _buildList(context),
-            _buildAddCard(context),
-          ],
+        body: RemoteScrollable(
+          axis: Axis.vertical,
+          child: ListView(
+            padding: const EdgeInsets.symmetric(vertical: VboxSpacing.xl),
+            children: <Widget>[
+              if (_store.userParsers.isEmpty)
+                _buildEmpty(context)
+              else
+                _buildList(context),
+              _buildAddCard(context),
+            ],
+          ),
         ),
       ),
     );
@@ -306,12 +310,13 @@ class _ParserManagePageState extends State<ParserManagePage> {
           ),
         ),
         const SizedBox(height: VboxSpacing.sm),
-        TextField(
+        RemoteTextField(
           controller: controller,
           autocorrect: false,
           enableSuggestions: false,
-          textCapitalization: TextCapitalization.none,
           keyboardType: url ? TextInputType.url : TextInputType.text,
+          textInputAction: url ? TextInputAction.done : TextInputAction.next,
+          hintText: hint,
           style: TextStyle(
             fontSize: url ? VboxTypography.s12 : VboxTypography.s13,
           ),
