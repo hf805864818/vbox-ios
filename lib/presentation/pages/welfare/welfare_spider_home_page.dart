@@ -25,6 +25,7 @@ import '../../theme/tokens/colors.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import 'welfare_home_page.dart' show welfarePlatformIcon;
 
 /// 福利 Spider 脚本状态页（`welfare_spider` 非 JS 平台 / 承接 JS 平台）。
@@ -82,21 +83,23 @@ class _WelfareSpiderHomePageState extends State<WelfareSpiderHomePage> {
               ),
             ],
           ),
-          body: SingleChildScrollView(
-            padding: const EdgeInsets.all(VboxSpacing.lg),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                _headerCard(context),
-                const SizedBox(height: 18),
-                _scriptStatusCard(context),
-                const SizedBox(height: 18),
-                _runtimeNoticeCard(context),
-                if (_service.scriptPreview != null) ...<Widget>[
+          body: RemoteScrollable(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(VboxSpacing.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  _headerCard(context),
                   const SizedBox(height: 18),
-                  _previewCard(context, _service.scriptPreview!),
+                  _scriptStatusCard(context),
+                  const SizedBox(height: 18),
+                  _runtimeNoticeCard(context),
+                  if (_service.scriptPreview != null) ...<Widget>[
+                    const SizedBox(height: 18),
+                    _previewCard(context, _service.scriptPreview!),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         );
@@ -379,14 +382,17 @@ class _WelfareSpiderHomePageState extends State<WelfareSpiderHomePage> {
               color: codeBackground,
               borderRadius: VboxRadii.card, // 12，对齐 iOS 预览内圆角 12
             ),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.all(VboxSpacing.md),
-              child: Text(
+            child: RemoteScrollable(
+              axis: Axis.horizontal,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.all(VboxSpacing.md),
+                child: Text(
                 preview,
                 style: const TextStyle(
                   fontSize: VboxTypography.s11,
                   fontFamily: 'monospace',
+                ),
                 ),
               ),
             ),
