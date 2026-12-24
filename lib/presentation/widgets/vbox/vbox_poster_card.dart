@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../input/focus_affordance.dart';
 import '../platform_async_image.dart';
 
 /// 海报卡（2:3 封面 + 标题）。
@@ -56,9 +57,10 @@ class VboxPosterCard extends StatelessWidget {
     return SizedBox(
       width: width,
       // 整卡可点（对齐 iOS 海报卡整卡点击，含标题/副标题区）。
-      child: GestureDetector(
+      child: FocusableTap(
         onTap: onTap,
-        behavior: HitTestBehavior.opaque,
+        borderRadius: VboxRadii.card,
+        semanticLabel: title,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
