@@ -196,7 +196,7 @@ void main() {
   });
 
   group('fetchVideos', () {
-    test('解析列表并归一封面地址（ac=list，对齐 iOS）', () async {
+    test('解析列表并归一封面地址（ac=videolist：完整列表带 vod_pic）', () async {
       Uri? requested;
       final CmsV10Datasource ds = datasourceWith(
         MockClient((http.Request r) async {
@@ -243,14 +243,46 @@ void main() {
       expect(p.total, 175);
       expect(p.hasMore(3), isTrue);
       expect(p.hasMore(9), isFalse);
-      // 请求形态（对齐 iOS fetchSingleSourceCategoryContent：ac=list + 筛选
-      // 参数拼接，跳过「全部」）。
-      expect(requested?.queryParameters['ac'], 'list');
+      // 请求形态（ac=videolist + 筛选参数拼接，跳过「全部」）。
+      // ac=list 精简列表不返回 vod_pic，短剧封面会全空 → 改用完整列表接口。
+      expect(requested?.queryParameters['ac'], 'videolist');
       expect(requested?.queryParameters['pg'], '3');
       expect(requested?.queryParameters['t'], '2');
       expect(requested?.queryParameters['area'], '大陆');
       expect(requested?.queryParameters.containsKey('year'), isFalse);
       expect(requested?.queryParameters.containsKey('at'), isFalse);
+    });
+
+    test('ac=videolist 返回空列表 → 自动回退 ac=list（兼容老 CMS）', () async {
+      final List<String> acSeen = <String>[];
+      final CmsV10Datasource ds = datasourceWith(
+        MockClient((http.Request r) async {
+          final String ac = r.url.queryParameters['ac'] ?? '';
+          acSeen.add(ac);
+          final Map<String, Object?> body = ac == 'list'
+              ? <String, Object?>{
+                  'page': 1,
+                  'pagecount': 2,
+                  'list': <Object?>[
+                    <String, Object?>{
+                      'vod_id': 1,
+                      'vod_name': '老CMS片',
+                      'vod_pic': '/u/a.jpg',
+                    },
+                  ],
+                }
+              : <String, Object?>{'page': 1, 'list': <Object?>[]};
+          return http.Response(jsonEncode(body), 200, headers: <String, String>{
+            'content-type': 'application/json; charset=utf-8',
+          });
+        }),
+      );
+      final Result<CmsV10VideoPage> r =
+          await ds.fetchVideosPaged(kBase, typeId: '2', page: 1);
+      expect(r.isSuccess, isTrue, reason: '${r.failureOrNull}');
+      expect(r.valueOrNull!.items.single.name, '老CMS片');
+      expect(r.valueOrNull!.items.single.pic, 'https://cms.example.com/u/a.jpg');
+      expect(acSeen, <String>['videolist', 'list']);
     });
 
     test('搜索走 ac=detail&wd（对齐 iOS fetchSearchVideos）', () async {
