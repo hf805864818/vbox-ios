@@ -5,9 +5,13 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../../../platform/player/cast/cast.dart';
+import '../../../theme/tokens/radii.dart';
 import '../../../theme/tokens/spacing.dart';
+import '../../../ui_mode/ui_mode.dart';
+import '../../input/input.dart' show FocusRing, TvFocusStyle;
 import 'cast_controller.dart';
 
 /// 投屏设备选择弹层。
@@ -148,14 +152,18 @@ class _CastDeviceSheetState extends State<CastDeviceSheet> {
       ];
     }
     return <Widget>[
-      for (final CastDevice d in c.devices)
-        ListTile(
-          leading: const Icon(Icons.tv_rounded, color: Colors.white),
-          title: Text(
-            d.name.isEmpty ? d.id : d.name,
-            style: const TextStyle(color: Colors.white),
+      for (int i = 0; i < c.devices.length; i++)
+        _maybeSheetFocusRing(
+          context,
+          ListTile(
+            autofocus: i == 0,
+            leading: const Icon(Icons.tv_rounded, color: Colors.white),
+            title: Text(
+              c.devices[i].name.isEmpty ? c.devices[i].id : c.devices[i].name,
+              style: const TextStyle(color: Colors.white),
+            ),
+            onTap: () => _select(c.devices[i]),
           ),
-          onTap: () => _select(d),
         ),
       TextButton.icon(
         onPressed: () => c.discover(),
@@ -164,4 +172,19 @@ class _CastDeviceSheetState extends State<CastDeviceSheet> {
       ),
     ];
   }
+}
+
+/// 遥控焦点环：宿主未注入 UiFormController（单测 / 独立预览）时原样返回。
+Widget _maybeSheetFocusRing(BuildContext context, Widget child) {
+  try {
+    Provider.of<UiFormController>(context, listen: false);
+  } catch (_) {
+    return child;
+  }
+  return FocusRing(
+    radius: BorderRadius.circular(VboxRadii.r8),
+    strokeWidth: TvFocusStyle.strokeSmall,
+    scaleOnFocus: 1.0,
+    child: child,
+  );
 }
