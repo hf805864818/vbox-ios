@@ -85,25 +85,33 @@ class RemoteScrollable extends StatelessWidget {
     if (focused == null || focusCtx == null) return KeyEventResult.ignored;
     if (!_isAncestorContext(context, focusCtx)) return KeyEventResult.ignored;
 
-    // 探测：同方向是否仍有可聚焦邻居 → 有则交给框架移动焦点。
-    final TraversalDirection direction = down
-        ? TraversalDirection.down
-        : up
-            ? TraversalDirection.up
-            : right
-                ? TraversalDirection.right
-                : TraversalDirection.left;
-    try {
-      final FocusTraversalPolicy policy = FocusTraversalGroup.of(focusCtx);
-      final FocusNode? next = policy.findFirstFocusInDirection(
-        focused,
-        direction,
-      );
-      if (next != null && next != focused) {
-        return KeyEventResult.ignored;
-      }
-    } catch (_) {
-      // 无 TraversalGroup（测试）→ 继续按滚动处理。
+    // 文本输入中（焦点在 EditableText）：方向键留给光标移动，不滚动。
+    if (_isEditingText(focusCtx)) return KeyEventResult.ignored;
+
+    // 方向轴与本容器不匹配 → 交给外层（父滚动容器/焦点系统）。
+    if (axis == Axis.horizontal && !(right || left)) {
+      return KeyEventResult.ignored;
+    }
+    if (axis == Axis.vertical && !(down || up)) {
+      return KeyEventResult.ignored;
+    }
+
+    // 先定位本容器的 ScrollPosition（优先 controller，其次自身子树内的 Scrollable，
+    // 不能用 Scrollable.maybeOf(focusCtx)——会拿到内层横向行的 position）。
+    ScrollPosition? pos;
+    if (controller != null && controller!.hasClients) {
+      pos = controller!.positions.isEmpty ? null : controller!.positions.first;
+    }
+    if (pos == null) {
+      pos = _firstPositionInSubtree(context) ??
+          Scrollable.maybeOf(focusCtx)?.position;
+    }
+    if (pos == null) return KeyEventResult.ignored;
+
+    // 几何邻居探测：在当前焦点所在的最近的 FocusTraversalGroup scope 里找
+    // “焦点矩形在该方向上仍有候选可聚焦节点”的邻居。若存在 → 交给框架移动焦点。
+    if (_hasNeighborInDirection(focusCtx, focused, down, up, right, left)) {
+      return KeyEventResult.ignored;
     }
 
     // 无邻居：滚动（PageView 翻页 / Scrollable 一屏）。
@@ -112,7 +120,6 @@ class RemoteScrollable extends StatelessWidget {
       if (pc != null && pc.hasClients) {
         final int page = (pc.page ?? 0).round();
         final int target = right ? page + 1 : page - 1;
-        // 计算总页数：maxScrollExtent / viewportDimension（页数-1）。
         final double maxPageD =
             (pc.position.maxScrollExtent / (pc.position.viewportDimension == 0
                     ? 1
@@ -128,18 +135,6 @@ class RemoteScrollable extends StatelessWidget {
       }
     }
 
-    ScrollPosition? pos;
-    if (controller != null && controller!.hasClients) {
-      pos = controller!.positions.isEmpty ? null : controller!.positions.first;
-    }
-    pos ??= Scrollable.maybeOf(focusCtx)?.position;
-    if (pos == null) return KeyEventResult.ignored;
-
-    final bool horizontal =
-        axis == Axis.horizontal || pos.axis == Axis.horizontal;
-    if (horizontal && !(right || left)) return KeyEventResult.ignored;
-    if (!horizontal && !(down || up)) return KeyEventResult.ignored;
-
     final double step = pos.viewportDimension * 0.6;
     final double delta = (down || right) ? step : -step;
     final double target =
@@ -151,6 +146,93 @@ class RemoteScrollable extends StatelessWidget {
       curve: Curves.easeOut,
     );
     return KeyEventResult.handled;
+  }
+
+  /// 焦点是否在文本输入控件上（EditableText / TextField 内部节点）。
+  static bool _isEditingText(BuildContext focusCtx) {
+    final Widget? w = focusCtx.widget;
+    if (w is EditableText) return true;
+    bool editing = false;
+    focusCtx.visitAncestorElements((Element element) {
+      final Widget ew = element.widget;
+      if (ew is EditableText || ew is TextField) {
+        editing = true;
+        return false;
+      }
+      return true;
+    });
+    return editing;
+  }
+
+  /// 在子树中找第一个 Scrollable 的 position（本 RemoteScrollable 包着的滚动容器）。
+  static ScrollPosition? _firstPositionInSubtree(BuildContext context) {
+    ScrollPosition? found;
+    void visit(Element element) {
+      if (found != null) return;
+      final Widget w = element.widget;
+      if (w is Scrollable) {
+        final State? st = (element as StatefulElement).state;
+        if (st is ScrollableState && st.position.hasViewportDimension) {
+          found = st.position;
+          return;
+        }
+      }
+      element.visitChildren(visit);
+    }
+
+    final Element? el = context as Element?;
+    el?.visitChildren(visit);
+    return found;
+  }
+
+  /// 几何邻居探测：遍历最近的 FocusScope 下所有可聚焦节点，若有任何节点位于
+  /// 当前方向上（例如向下：top >= 当前 bottom - 1，且水平有重叠/任意），认为
+  /// 框架还能移动焦点 → 不滚动。找不到 scope 或无候选时返回 false（滚动兜底）。
+  static bool _hasNeighborInDirection(
+    BuildContext focusCtx,
+    FocusNode focused,
+    bool down,
+    bool up,
+    bool right,
+    bool left,
+  ) {
+    final FocusScopeNode? scope = focused.nearestScope;
+    if (scope == null) return false;
+    final RenderObject? focusedRo = focused.context?.findRenderObject();
+    if (focusedRo is! RenderBox || !focusedRo.hasSize) return false;
+    final Offset origin = focusedRo.localToGlobal(Offset.zero);
+    final Rect cur = origin & focusedRo.size;
+
+    bool candidate(FocusNode n) {
+      if (n == focused) return false;
+      if (n.context == null) return false;
+      final RenderObject? ro = n.context!.findRenderObject();
+      if (ro is! RenderBox || !ro.hasSize || !ro.attached) return false;
+      final Offset o = ro.localToGlobal(Offset.zero);
+      final Rect r = o & ro.size;
+      if (r.width < 1 || r.height < 1) return false;
+      // 仅看同一主轴方向且有足够位移的节点。
+      if (down) return r.top >= cur.bottom - 2;
+      if (up) return r.bottom <= cur.top + 2;
+      if (right) return r.left >= cur.right - 2;
+      if (left) return r.right <= cur.left + 2;
+      return false;
+    }
+
+    bool found = false;
+    void walk(FocusNode n) {
+      if (found) return;
+      if (candidate(n)) {
+        found = true;
+        return;
+      }
+      for (final FocusNode c in n.children) {
+        walk(c);
+      }
+    }
+
+    walk(scope);
+    return found;
   }
 
   /// [candidate] 是否是 [ancestor] 的后代 Element。
