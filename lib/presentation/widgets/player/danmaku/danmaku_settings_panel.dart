@@ -8,6 +8,8 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../../../platform/player/danmaku/danmaku_settings.dart';
+import '../../input/input.dart';
+import '../panels/player_panel_container.dart' show maybePanelFocusRing;
 
 /// 弹幕设置面板。
 class DanmakuSettingsPanel extends StatelessWidget {
@@ -32,12 +34,15 @@ class DanmakuSettingsPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      child: Column(
+      child: RemoteScrollable(
+        axis: Axis.vertical,
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           SwitchListTile(
             dense: true,
+            autofocus: true,
             title: const Text('弹幕开关'),
             value: settings.enabled,
             onChanged: (bool v) => onChanged(settings.copyWith(enabled: v)),
@@ -61,6 +66,7 @@ class DanmakuSettingsPanel extends StatelessWidget {
                 onChanged(settings.copyWith(customSourceEnabled: v)),
           ),
         ],
+        ),
       ),
     );
   }
@@ -164,12 +170,15 @@ class DanmakuSettingsPanel extends StatelessWidget {
       ListTile(
         dense: true,
         title: Text(label),
-        subtitle: Slider(
+        subtitle: maybePanelFocusRing(
+          context,
+          Slider(
           value: value.clamp(min, max),
           min: min,
           max: max,
           divisions: divisions,
           onChanged: onChanged,
+          ),
         ),
       );
 }
