@@ -3592,7 +3592,7 @@ AliyunPlayer + IJK   ~30 MB
 | conformance runner | ✅ 已交付（45/45，见 P.8b） |
 | `lib/domain/{repositories,usecases}` · `lib/data/{datasources/remote,repositories}` | ✅ 已交付（接口 + **四个仓储实现**，v6.7） |
 
-### P.4 自动化校验体系（**15 脚本 + 1 runner，全部通过**）
+### P.4 自动化校验体系（**16 脚本 + 1 runner，全部通过**）
 
 | 脚本 | 验证内容 | 结果 |
 |------|---------|------|
