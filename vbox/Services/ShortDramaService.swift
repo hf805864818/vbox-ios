@@ -11,6 +11,9 @@ struct ShortDramaSource: Identifiable, Equatable {
     var totalCount: Int = 0
     let sourceType: SourceCategory       // .api 或 .jsSpider（JS/Python 蜘蛛统一走引擎）
     let engineKey: String?               // 蜘蛛源的引擎 key
+    /// 子分类 id（CMS `type_pid == 当前 categoryId`）：父分类接口返回空时聚合子分类
+    /// （对齐 Flutter `_mergeChildCategories`；如黄河资源「短剧」38 是父分类空壳）。
+    var childCategoryIds: [String] = []
 
     static func == (lhs: ShortDramaSource, rhs: ShortDramaSource) -> Bool {
         lhs.id == rhs.id
@@ -283,17 +286,16 @@ class ShortDramaService: ObservableObject {
                   let classes = json["class"] as? [[String: Any]] else { return [] }
 
             var sources: [ShortDramaSource] = []
+            // 先按 type_pid 归组：父分类 → 子分类 id 列表（父分类空壳时聚合子分类用）。
+            var childrenByParent: [String: [String]] = [:]
+            for cls in classes {
+                guard let pid = Self.stringId(cls["type_pid"]), pid != "0",
+                      let cid = Self.stringId(cls["type_id"]) else { continue }
+                childrenByParent[pid, default: []].append(cid)
+            }
             for cls in classes {
                 let name = cls["type_name"] as? String ?? ""
-                let typeId: String
-                if let idStr = cls["type_id"] as? String {
-                    typeId = idStr
-                } else if let idInt = cls["type_id"] as? Int {
-                    typeId = "\(idInt)"
-                } else {
-                    continue
-                }
-
+                guard let typeId = Self.stringId(cls["type_id"]) else { continue }
                 guard dramaKeywords.contains(where: { name.contains($0) }) else { continue }
 
                 sources.append(ShortDramaSource(
@@ -302,9 +304,12 @@ class ShortDramaService: ObservableObject {
                     api: site.api,
                     categoryId: typeId,
                     categoryName: name,
-                    totalCount: json["total"] as? Int ?? 0,
+                    // 顶层 total 是**站点全站影片数**（如 77672），不是该短剧分类条数 →
+                    // 不再拿来充数；分类真实条数在 fetchDramas 后由 refreshTotalCounts 回填。
+                    totalCount: 0,
                     sourceType: .api,
-                    engineKey: nil
+                    engineKey: nil,
+                    childCategoryIds: childrenByParent[typeId] ?? []
                 ))
             }
             return sources
@@ -360,6 +365,11 @@ class ShortDramaService: ObservableObject {
         
         hasMore = receivedCount >= targets.count * 20
         currentPage = page
+
+        // 第一页回填真实条数（分类 total；父分类空壳 → 子分类 total 之和）。
+        if page == 1 {
+            await refreshTotalCounts()
+        }
         
         // 拉取缺失的封面图
         fetchMissingCovers()
@@ -482,51 +492,124 @@ class ShortDramaService: ObservableObject {
         //  videolist 与 list 分页一致，但多带 vod_pic/type_name/vod_year/vod_actor）。
         let api = source.api
         let baseAPI = api.hasSuffix("/") ? String(api.dropLast()) : api
-        let listUrl = "\(baseAPI)?ac=videolist&t=\(source.categoryId)&pg=\(page)"
 
-        guard let url = URL(string: listUrl) else { return [] }
-
-        do {
-            var listJSON: [[String: Any]] = []
-            if let resp = try? await URLSession.shared.data(from: url),
-               let json = try? JSONSerialization.jsonObject(with: resp.0) as? [String: Any],
-               let list = json["list"] as? [[String: Any]] {
-                listJSON = list
-            }
-            if listJSON.isEmpty {
-                // 老 CMS 不认 ac=videolist → 回退 ac=list
-                let legacyUrl = "\(baseAPI)?ac=list&t=\(source.categoryId)&pg=\(page)"
-                if let u = URL(string: legacyUrl),
-                   let resp2 = try? await URLSession.shared.data(from: u),
-                   let json = try? JSONSerialization.jsonObject(with: resp2.0) as? [String: Any],
-                   let list = json["list"] as? [[String: Any]] {
-                    listJSON = list
+        // ① 主分类（自身）列表：ac=videolist 优先（带 vod_pic），空则回退 ac=list。
+        var list = await Self.fetchAPICategoryList(
+            baseAPI: baseAPI, categoryId: source.categoryId, page: page
+        )
+        // ② 父分类空壳兜底：自身 0 条且存在 type_pid 子分类 → 逐个拉子分类同页合并
+        //    （对齐 Flutter `_mergeChildCategories`；黄河资源「短剧」38 自身 total=0，
+        //     数据都在 45~53 子分类里；最多聚合 8 个子类避免请求爆炸）。
+        if list.isEmpty, !source.childCategoryIds.isEmpty {
+            var seenIds = Set<String>()
+            var merged: [[String: Any]] = []
+            for childId in source.childCategoryIds.prefix(8) {
+                let rows = await Self.fetchAPICategoryList(
+                    baseAPI: baseAPI, categoryId: childId, page: page
+                )
+                for row in rows {
+                    let vid = Self.stringId(row["vod_id"]) ?? UUID().uuidString
+                    if seenIds.insert(vid).inserted { merged.append(row) }
                 }
             }
-            let list = listJSON
-
-            return list.compactMap { dict -> VodItem? in
-                guard let name = dict["vod_name"] as? String else { return nil }
-                let vid = dict["vod_id"] as? String ?? "\(dict["vod_id"] as? Int ?? 0)"
-                let remarks = dict["vod_remarks"] as? String ?? ""
-                return VodItem(
-                    vodId: vid,
-                    vodName: name,
-                    vodPic: resolveImageUrl(dict["vod_pic"] as? String ?? "", baseApi: api),
-                    vodRemarks: "\(source.name) · \(remarks)".trimmingCharacters(in: CharacterSet(charactersIn: "· ")),
-                    vodYear: dict["vod_year"] as? String,
-                    vodArea: dict["vod_area"] as? String,
-                    vodDirector: dict["vod_director"] as? String,
-                    vodActor: dict["vod_actor"] as? String,
-                    vodContent: dict["vod_content"] as? String,
-                    vodPlayFrom: dict["vod_play_from"] as? String,
-                    vodPlayUrl: dict["vod_play_url"] as? String,
-                    vodTypeName: (dict["type_name"] as? String) ?? (dict["vod_type"] as? String) ?? source.categoryName
-                )
+            if !merged.isEmpty {
+                print("[ShortDrama] 父分类空 → 聚合 \(source.childCategoryIds.count) 个子分类：\(source.name) \(source.categoryName) → \(merged.count) 条")
             }
-        } catch {
-            print("[ShortDrama] 获取失败 \(source.name): \(error.localizedDescription)")
-            return []
+            list = merged
+        }
+
+        return list.compactMap { dict -> VodItem? in
+            guard let name = dict["vod_name"] as? String else { return nil }
+            let vid = dict["vod_id"] as? String ?? "\(dict["vod_id"] as? Int ?? 0)"
+            let remarks = dict["vod_remarks"] as? String ?? ""
+            return VodItem(
+                vodId: vid,
+                vodName: name,
+                vodPic: resolveImageUrl(dict["vod_pic"] as? String ?? "", baseApi: api),
+                vodRemarks: "\(source.name) · \(remarks)".trimmingCharacters(in: CharacterSet(charactersIn: "· ")),
+                vodYear: dict["vod_year"] as? String,
+                vodArea: dict["vod_area"] as? String,
+                vodDirector: dict["vod_director"] as? String,
+                vodActor: dict["vod_actor"] as? String,
+                vodContent: dict["vod_content"] as? String,
+                vodPlayFrom: dict["vod_play_from"] as? String,
+                vodPlayUrl: dict["vod_play_url"] as? String,
+                vodTypeName: (dict["type_name"] as? String) ?? (dict["vod_type"] as? String) ?? source.categoryName
+            )
+        }
+    }
+
+    // MARK: - 短剧分类取数辅助（子分类聚合 / 真实条数）
+
+    /// 取 CMS 分类某页原始条目：`ac=videolist`（带封面）优先，空/失败回退 `ac=list`。
+    private nonisolated static func fetchAPICategoryList(
+        baseAPI: String, categoryId: String, page: Int
+    ) async -> [[String: Any]] {
+        for ac in ["videolist", "list"] {
+            guard let url = URL(string: "\(baseAPI)?ac=\(ac)&t=\(categoryId)&pg=\(page)") else { continue }
+            if let resp = try? await URLSession.shared.data(from: url),
+               let json = try? JSONSerialization.jsonObject(with: resp.0) as? [String: Any],
+               let list = json["list"] as? [[String: Any]], !list.isEmpty {
+                return list
+            }
+        }
+        return []
+    }
+
+    /// 取 CMS 分类真实条数（`ac=list&t=分类` 的 total）。
+    private nonisolated static func fetchCategoryTotal(
+        baseAPI: String, categoryId: String
+    ) async -> Int {
+        guard let url = URL(string: "\(baseAPI)?ac=list&t=\(categoryId)&pg=1") else { return 0 }
+        guard let resp = try? await URLSession.shared.data(from: url),
+              let json = try? JSONSerialization.jsonObject(with: resp.0) as? [String: Any] else { return 0 }
+        if let n = json["total"] as? Int { return n }
+        if let s = json["total"] as? String, let n = Int(s) { return n }
+        return 0
+    }
+
+    /// 容错取 id/total（String 或 Int）。
+    private nonisolated static func stringId(_ v: Any?) -> String? {
+        if let s = v as? String { return s.isEmpty ? nil : s }
+        if let i = v as? Int { return "\(i)" }
+        if let n = v as? NSNumber { return n.stringValue }
+        return nil
+    }
+
+    /// 回填短剧源真实条数：当前选中源（或全部源）用分类 total；
+    /// 父分类空壳（自身 0）→ 累加子分类 total（最多 8 个）。
+    private func refreshTotalCounts() async {
+        let indices: [Int]
+        if let sid = selectedSourceId {
+            indices = shortDramaSources.indices.filter { shortDramaSources[$0].id == sid }
+        } else {
+            indices = Array(shortDramaSources.indices)
+        }
+        let apiSources = indices.filter { shortDramaSources[$0].sourceType != .jsSpider }
+        guard !apiSources.isEmpty else { return }
+        let snapshot = apiSources.map { shortDramaSources[$0] }
+        var totals: [String: Int] = [:]
+        await withTaskGroup(of: (String, Int).self) { group in
+            for s in snapshot {
+                let baseAPI = s.api.hasSuffix("/") ? String(s.api.dropLast()) : s.api
+                group.addTask {
+                    var total = await Self.fetchCategoryTotal(baseAPI: baseAPI, categoryId: s.categoryId)
+                    if total == 0, !s.childCategoryIds.isEmpty {
+                        var sum = 0
+                        for cid in s.childCategoryIds.prefix(8) {
+                            sum += await Self.fetchCategoryTotal(baseAPI: baseAPI, categoryId: cid)
+                        }
+                        total = sum
+                    }
+                    return (s.id, total)
+                }
+            }
+            for await (id, total) in group { totals[id] = total }
+        }
+        for i in shortDramaSources.indices {
+            if let n = totals[shortDramaSources[i].id] {
+                shortDramaSources[i].totalCount = n
+            }
         }
     }
     
