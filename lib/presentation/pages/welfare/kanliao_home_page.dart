@@ -31,6 +31,7 @@ import '../../../domain/services/kanliao_service.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/platform_async_image.dart';
 import 'welfare_video_bridge_page.dart';
 
@@ -143,18 +144,24 @@ class _KanliaoHomePageState extends State<KanliaoHomePage> {
   /// 横向分类 Tab（对齐 iOS `categoryTabs`）。
   Widget _categoryTabs(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(
-        horizontal: VboxSpacing.md,
-        vertical: VboxSpacing.sm,
-      ),
-      child: Row(
-        children: <Widget>[
-          for (int i = 0; i < _categories.length; i++)
-            Padding(
-              padding: EdgeInsets.only(left: i == 0 ? 0 : VboxSpacing.sm),
-              child: InkWell(
+    return RemoteScrollable(
+      axis: Axis.horizontal,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(
+          horizontal: VboxSpacing.md,
+          vertical: VboxSpacing.sm,
+        ),
+        child: Row(
+          children: <Widget>[
+            for (int i = 0; i < _categories.length; i++)
+              Padding(
+                padding: EdgeInsets.only(left: i == 0 ? 0 : VboxSpacing.sm),
+                child: FocusRing(
+                  radius: BorderRadius.circular(VboxRadii.r8),
+                  strokeWidth: TvFocusStyle.strokeSmall,
+                  scaleOnFocus: 1.0,
+                  child: InkWell(
                 borderRadius: BorderRadius.circular(VboxRadii.r8),
                 onTap: () => setState(() => _selectedIdx = i),
                 child: Padding(
@@ -175,9 +182,11 @@ class _KanliaoHomePageState extends State<KanliaoHomePage> {
                     ),
                   ),
                 ),
+                ),
               ),
-            ),
-        ],
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -267,9 +276,10 @@ class _KanliaoVideoGridState extends State<_KanliaoVideoGrid> {
         }
         return false;
       },
-      child: CustomScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: <Widget>[
+      child: RemoteScrollable(
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: <Widget>[
           SliverPadding(
             padding: const EdgeInsets.all(VboxSpacing.md),
             sliver: SliverGrid(
@@ -311,7 +321,8 @@ class _KanliaoVideoGridState extends State<_KanliaoVideoGrid> {
                 ),
               ),
             ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -336,8 +347,10 @@ class _KanliaoVideoCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return GestureDetector(
+    return FocusableTap(
       onTap: onTap,
+      borderRadius: BorderRadius.circular(VboxRadii.r10),
+      semanticLabel: video.vodName,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
