@@ -1,4 +1,4 @@
-/// 源发现（单源分类浏览）视图（批次 D · D-07）。
+﻿/// 源发现（单源分类浏览）视图（批次 D · D-07）。
 ///
 /// 对齐 iOS `SourceDiscoveryView`（`vbox/Views/SourceDiscoveryView.swift`）：
 ///   · 顶栏：返回 + 源名下拉按钮（17pt semibold + chevron.down）+ 右侧
@@ -41,6 +41,7 @@ import 'fall_in_card.dart';
 import '../pages/home/source_sheet.dart';
 import 'platform_async_image.dart';
 import 'vbox/vbox.dart';
+import 'input/input.dart';
 
 /// 「全部」回退分类 ID（对齐 iOS `displayCategories` 的 `"__all__"`）。
 const String _kAllCategoryId = '__all__';
@@ -1116,8 +1117,12 @@ class _PosterCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return GestureDetector(
+    return FocusableTap(
       onTap: onTap,
+      borderRadius: VboxRadii.card,
+      semanticLabel: title,
+      strokeWidth: TvFocusStyle.stroke,
+      scaleOnFocus: TvFocusStyle.scaleLarge,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
