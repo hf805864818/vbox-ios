@@ -22,10 +22,12 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../../data/datasources/local/subscribe_config_store.dart';
 import '../../../data/datasources/remote/subscribe_config_loader.dart';
 import '../../theme/theme.dart';
+import '../../ui_mode/ui_mode.dart';
 import '../../widgets/input/input.dart';
 
 /// 订阅配置页。
@@ -71,6 +73,16 @@ class _SubscribeConfigPageState extends State<SubscribeConfigPage> {
       listenable: _store,
       builder: (BuildContext context, Widget? _) => _scaffold(context),
     );
+  }
+
+  /// 是否遥控模态（宿主未注入 UiFormController 时按触摸处理）。
+  bool get _isRemote {
+    try {
+      return Provider.of<UiFormController>(context, listen: false).modality ==
+          InputModality.remote;
+    } catch (_) {
+      return false;
+    }
   }
 
   Widget _scaffold(BuildContext context) {
@@ -125,6 +137,7 @@ class _SubscribeConfigPageState extends State<SubscribeConfigPage> {
           const SizedBox(height: VboxSpacing.sm),
           RemoteTextField(
             controller: _urlController,
+            autofocus: _isRemote,
             hintText: 'URL',
             keyboardType: TextInputType.url,
             textInputAction: TextInputAction.done,
@@ -159,30 +172,33 @@ class _SubscribeConfigPageState extends State<SubscribeConfigPage> {
       child: Material(
         color: rose,
         borderRadius: VboxRadii.card,
-        child: InkWell(
-          borderRadius: VboxRadii.card,
-          onTap: disabled ? null : () => unawaited(_add()),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: VboxSpacing.md),
-            child: Center(
-              child: _store.isLoading
-                  ? const SizedBox(
-                      width: VboxTypography.s18,
-                      height: VboxTypography.s18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        valueColor:
-                            AlwaysStoppedAnimation<Color>(Colors.white),
+        child: FocusRing(
+          radius: BorderRadius.circular(VboxRadii.r8),
+          child: InkWell(
+            borderRadius: VboxRadii.card,
+            onTap: disabled ? null : () => unawaited(_add()),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: VboxSpacing.md),
+              child: Center(
+                child: _store.isLoading
+                    ? const SizedBox(
+                        width: VboxTypography.s18,
+                        height: VboxTypography.s18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          valueColor:
+                              AlwaysStoppedAnimation<Color>(Colors.white),
+                        ),
+                      )
+                    : const Text(
+                        '添加订阅',
+                        style: TextStyle(
+                          fontSize: VboxTypography.s15,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.white,
+                        ),
                       ),
-                    )
-                  : const Text(
-                      '添加订阅',
-                      style: TextStyle(
-                        fontSize: VboxTypography.s15,
-                        fontWeight: FontWeight.w500,
-                        color: Colors.white,
-                      ),
-                    ),
+              ),
             ),
           ),
         ),
