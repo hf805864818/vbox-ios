@@ -628,7 +628,7 @@ class _ShortDramaPageState extends State<ShortDramaPage> {
 /// （剥去「xx · 」前缀，字号 10 semibold 圆角 4）、标题 13pt medium、
 /// 副标题仅备注（iOS 无来源行）、整卡掉落入场动效（同豆瓣分类网格）。
 class ShortDramaCard extends StatelessWidget {
-  const ShortDramaCard({required this.vod, this.onTap});
+  const ShortDramaCard({super.key, required this.vod, this.onTap});
 
   final VodItem vod;
   final VoidCallback? onTap;
