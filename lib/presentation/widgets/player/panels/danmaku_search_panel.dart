@@ -11,11 +11,15 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../../../platform/player/danmaku/danmaku_service.dart';
 import '../../../theme/tokens/colors.dart';
+import '../../../theme/tokens/radii.dart';
 import '../../../theme/tokens/spacing.dart';
 import '../../../theme/tokens/typography.dart';
+import '../../../ui_mode/ui_mode.dart';
+import '../../input/input.dart';
 import 'player_panel_container.dart';
 
 /// 弹幕搜索面板（含壳）。
@@ -113,8 +117,11 @@ class _DanmakuSearchPanelState extends State<DanmakuSearchPanel> {
     return Row(
       children: <Widget>[
         Expanded(
-          child: TextField(
+          child: RemoteTextField(
             controller: _keyword,
+            autofocus: _isRemote(context),
+            hintText: '输入资源名称',
+            textInputAction: TextInputAction.search,
             style: const TextStyle(
               fontSize: VboxTypography.s13,
               color: Colors.white,
@@ -141,9 +148,13 @@ class _DanmakuSearchPanelState extends State<DanmakuSearchPanel> {
           ),
         ),
         const SizedBox(width: VboxSpacing.sm),
-        TextButton(
-          onPressed: _searching ? null : _performSearch,
-          style: TextButton.styleFrom(
+        FocusRing(
+          radius: BorderRadius.circular(VboxRadii.r8),
+          strokeWidth: TvFocusStyle.strokeSmall,
+          scaleOnFocus: 1.0,
+          child: TextButton(
+            onPressed: _searching ? null : _performSearch,
+            style: TextButton.styleFrom(
             backgroundColor: VboxColors.playerAccentGreen,
             foregroundColor: Colors.white,
             padding: const EdgeInsets.symmetric(
@@ -153,12 +164,13 @@ class _DanmakuSearchPanelState extends State<DanmakuSearchPanel> {
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(8),
             ),
-          ),
-          child: const Text(
+            ),
+            child: const Text(
             '搜索',
             style: TextStyle(
               fontSize: VboxTypography.s13,
               fontWeight: FontWeight.w600,
+            ),
             ),
           ),
         ),
@@ -172,6 +184,16 @@ class _DanmakuSearchPanelState extends State<DanmakuSearchPanel> {
     if (_results.isEmpty) return _hint(Icons.error_outline_rounded, '未找到匹配的弹幕源');
     if (_selected != null) return _buildEpisodes();
     return _buildResults();
+  }
+
+  /// 是否遥控模态（宿主未注入 UiFormController 时按触摸处理）。
+  bool _isRemote(BuildContext context) {
+    try {
+      return Provider.of<UiFormController>(context, listen: false).modality ==
+          InputModality.remote;
+    } catch (_) {
+      return false;
+    }
   }
 
   Widget _hint(IconData icon, String text) {
@@ -194,14 +216,20 @@ class _DanmakuSearchPanelState extends State<DanmakuSearchPanel> {
   }
 
   Widget _buildResults() {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
+    return RemoteScrollable(
+      axis: Axis.vertical,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
         for (final DanmakuAnimeMatch m in _results)
-          InkWell(
-            onTap: () => _openEpisodes(m),
-            borderRadius: BorderRadius.circular(8),
-            child: Padding(
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r8),
+            strokeWidth: TvFocusStyle.strokeSmall,
+            scaleOnFocus: 1.0,
+            child: InkWell(
+              onTap: () => _openEpisodes(m),
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: VboxSpacing.sm,
                 vertical: VboxSpacing.md,
@@ -239,9 +267,11 @@ class _DanmakuSearchPanelState extends State<DanmakuSearchPanel> {
                   ),
                 ],
               ),
+              ),
             ),
           ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -282,20 +312,23 @@ class _DanmakuSearchPanelState extends State<DanmakuSearchPanel> {
           ],
         ),
         const SizedBox(height: VboxSpacing.sm),
-        Wrap(
-          spacing: VboxSpacing.sm,
-          runSpacing: VboxSpacing.sm,
-          children: <Widget>[
-            for (final DanmakuEpisodeInfo e in _episodes)
-              _EpisodeChip(
+        RemoteScrollable(
+          axis: Axis.vertical,
+          child: Wrap(
+            spacing: VboxSpacing.sm,
+            runSpacing: VboxSpacing.sm,
+            children: <Widget>[
+              for (final DanmakuEpisodeInfo e in _episodes)
+                _EpisodeChip(
                 label: e.episodeNumber > 0
                     ? '${e.episodeNumber}'
                     : (e.title.isEmpty ? '${e.episodeId}' : e.title),
                 onTap: widget.onSelectEpisode == null
                     ? null
                     : () => widget.onSelectEpisode!(e),
-              ),
-          ],
+                ),
+            ],
+          ),
         ),
       ],
     );
@@ -311,10 +344,14 @@ class _EpisodeChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Container(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r6),
+      strokeWidth: TvFocusStyle.strokeSmall,
+      scaleOnFocus: 1.0,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
         padding: const EdgeInsets.symmetric(
           horizontal: VboxSpacing.md,
           vertical: VboxSpacing.sm,
@@ -329,6 +366,7 @@ class _EpisodeChip extends StatelessWidget {
             fontSize: VboxTypography.s13,
             color: Colors.white,
           ),
+        ),
         ),
       ),
     );
