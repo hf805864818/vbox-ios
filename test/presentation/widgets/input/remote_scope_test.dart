@@ -117,8 +117,9 @@ void main() {
       await tester.pump();
       expect(activated, 1);
 
-      // goBack → 关闭二级页
-      await tester.sendKeyEvent(LogicalKeyboardKey.goBack);
+      // Back（测试环境的 known physical keys 无 goBack 物理键 → 用 escape；
+      // RemoteScope 对 goBack/browserBack/escape 都绑定 DismissIntent）→ 关闭二级页
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.text('第一项'), findsOneWidget);
       expect(activated, 1);
