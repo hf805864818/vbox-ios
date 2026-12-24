@@ -24,9 +24,11 @@ import '../../../domain/entities/spider/spider.dart';
 import '../../../domain/usecases/usecases.dart';
 import '../../lifecycle/vbox_lifecycle_mixin.dart';
 import '../../theme/tokens/colors.dart';
+import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
 import '../../widgets/library_views.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/source_discovery_view.dart';
 import '../../widgets/vbox/vbox.dart';
 import '../douban/douban_home_page.dart';
@@ -224,11 +226,13 @@ class _VboxHomePageState extends State<VboxHomePage> with VboxLifecycleMixin {
     return Semantics(
       button: true,
       label: '搜索影片、剧集',
-      child: InkWell(
-        focusNode: _searchFocus,
-        borderRadius: BorderRadius.circular(12),
-        onTap: _openSearch,
-        child: Container(
+      child: FocusRing(
+        radius: BorderRadius.circular(VboxRadii.r12),
+        child: InkWell(
+          focusNode: _searchFocus,
+          borderRadius: BorderRadius.circular(12),
+          onTap: _openSearch,
+          child: Container(
           height: 40,
           margin: const EdgeInsets.symmetric(horizontal: VboxSpacing.xs),
           padding: const EdgeInsets.symmetric(horizontal: VboxSpacing.md),
@@ -253,6 +257,7 @@ class _VboxHomePageState extends State<VboxHomePage> with VboxLifecycleMixin {
               ),
             ],
           ),
+        ),
         ),
       ),
     );
@@ -324,12 +329,15 @@ class _TopBarIcon extends StatelessWidget {
     final Color resolved = color ?? Theme.of(context).colorScheme.onSurface;
     return Tooltip(
       message: tooltip,
-      child: IconButton(
-        icon: Icon(icon, size: 18, color: resolved),
-        onPressed: onPressed,
-        visualDensity: VisualDensity.compact,
-        padding: const EdgeInsets.all(6),
-        constraints: const BoxConstraints(),
+      child: FocusRing(
+        radius: VboxRadii.button,
+        child: IconButton(
+          icon: Icon(icon, size: 18, color: resolved),
+          onPressed: onPressed,
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.all(6),
+          constraints: const BoxConstraints(),
+        ),
       ),
     );
   }
