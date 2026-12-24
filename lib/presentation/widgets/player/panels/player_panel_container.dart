@@ -5,11 +5,14 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../../theme/tokens/colors.dart';
 import '../../../theme/tokens/radii.dart';
 import '../../../theme/tokens/spacing.dart';
 import '../../../theme/tokens/typography.dart';
+import '../../../ui_mode/ui_mode.dart';
+import '../../input/input.dart';
 
 /// 面板容器。
 class PlayerPanelContainer extends StatelessWidget {
@@ -86,18 +89,21 @@ class PlayerPanelContainer extends StatelessWidget {
                 ],
                 const Spacer(),
                 if (onClose != null)
-                  IconButton(
-                    onPressed: onClose,
-                    icon: const Icon(
-                      Icons.close_rounded,
-                      size: 20,
-                      color: Colors.white70,
+                  _maybeFocusRing(
+                    context,
+                    IconButton(
+                      onPressed: onClose,
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        size: 20,
+                        color: Colors.white70,
+                      ),
+                      constraints: const BoxConstraints(
+                        minWidth: 40,
+                        minHeight: 40,
+                      ),
+                      padding: EdgeInsets.zero,
                     ),
-                    constraints: const BoxConstraints(
-                      minWidth: 40,
-                      minHeight: 40,
-                    ),
-                    padding: EdgeInsets.zero,
                   ),
               ],
             ),
@@ -115,3 +121,29 @@ class PlayerPanelContainer extends StatelessWidget {
 
 /// 面板内容中「当前值」强调色（选中项高亮）。
 const Color playerPanelAccent = VboxColors.selected;
+
+/// 遥控焦点环：宿主未注入 [UiFormController]（单测 / 独立预览）时保持原样。
+Widget _maybeFocusRing(BuildContext context, Widget child) =>
+    maybePanelFocusRing(context, child);
+
+/// 面板公共焦点环（[FocusRing] 依赖 `UiFormController`；无 Provider 时原样返回）。
+///
+/// 只加反馈层：不传 `focusNode` → `FocusRing` 监听子树焦点，不新增焦点停靠点。
+Widget maybePanelFocusRing(
+  BuildContext context,
+  Widget child, {
+  double radius = VboxRadii.r8,
+  double strokeWidth = TvFocusStyle.strokeSmall,
+}) {
+  try {
+    Provider.of<UiFormController>(context, listen: false);
+  } catch (_) {
+    return child;
+  }
+  return FocusRing(
+    radius: BorderRadius.circular(radius),
+    strokeWidth: strokeWidth,
+    scaleOnFocus: 1.0,
+    child: child,
+  );
+}
