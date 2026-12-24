@@ -16,7 +16,7 @@ import '../../ui_mode/ui_mode.dart';
 import '../input/input.dart';
 
 /// 播放器进度条。
-class PlayerProgressBar extends StatelessWidget {
+class PlayerProgressBar extends StatefulWidget {
   /// 构造。
   const PlayerProgressBar({
     super.key,
@@ -47,12 +47,43 @@ class PlayerProgressBar extends StatelessWidget {
   final void Function(int positionMs)? onSeek;
 
   @override
+  State<PlayerProgressBar> createState() => _PlayerProgressBarState();
+}
+
+class _PlayerProgressBarState extends State<PlayerProgressBar> {
+  /// 拖拽/方向键调整中的本地预览值（null 表示未在调整，跟随外部进度）。
+  double? _dragValue;
+
+  @override
+  void didUpdateWidget(covariant PlayerProgressBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 切集/切换视频后旧预览值作废（新 duration 可能不同）。
+    if (oldWidget.durationMs != widget.durationMs) {
+      _dragValue = null;
+    }
+  }
+
+  void _commit(double v) {
+    final double max = widget.durationMs > 0 ? widget.durationMs.toDouble() : 1.0;
+    final double clamped = v.clamp(0.0, max);
+    setState(() => _dragValue = null);
+    widget.onSeek?.call(clamped.round());
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final bool isLive = widget.isLive;
+    final int durationMs = widget.durationMs;
+    final int positionMs = widget.positionMs;
+    final int bufferedMs = widget.bufferedMs;
+    final UiForm form = widget.form;
+    final void Function(int positionMs)? onSeek = widget.onSeek;
     final bool seekable = !isLive && durationMs > 0;
     final bool landscape = form.isLandscape;
     final double max = seekable ? durationMs.toDouble() : 1.0;
-    final double value =
-        seekable ? positionMs.toDouble().clamp(0.0, max) : 0.0;
+    final double value = seekable
+        ? (_dragValue ?? positionMs.toDouble()).clamp(0.0, max)
+        : 0.0;
     final double buffered =
         seekable ? (bufferedMs / max).clamp(0.0, 1.0) : 0.0;
 
@@ -90,9 +121,16 @@ class PlayerProgressBar extends StatelessWidget {
                   value: value,
                   max: max,
                   secondaryTrackValue: seekable ? buffered : null,
-                  onChanged: seekable ? (double v) {} : null,
+                  // 方向键/OK/拖拽调整：先用本地预览值刷新显示，松手/确定
+                  // （onChangeEnd）再提交 seek（原实现 onChanged 空闭包 → 遥控
+                  // 方向键调了值但看不到也提交不了）。
+                  onChanged: seekable
+                      ? (double v) {
+                          if (_dragValue != v) setState(() => _dragValue = v);
+                        }
+                      : null,
                   onChangeEnd: seekable && onSeek != null
-                      ? (double v) => onSeek!(v.round())
+                      ? (double v) => _commit(v)
                       : null,
                 ),
               ),
