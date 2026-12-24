@@ -16,6 +16,7 @@ import '../../../domain/entities/mdtv/mdtv.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import 'mdtv_controller.dart';
 import 'mdtv_settings_page.dart';
 import 'mdtv_video_detail_page.dart';
@@ -161,12 +162,17 @@ class _MdtvHomePageState extends State<MdtvHomePage> {
               ),
               const Divider(height: 1),
               Expanded(
-                child: PageView.builder(
-                  controller: _pageController,
-                  itemCount: tabs.length,
-                  onPageChanged: (int i) => setState(() => _selectedTab = i),
-                  itemBuilder: (BuildContext context, int index) =>
-                      _tabContent(index),
+                child: RemoteScrollable(
+                  axis: Axis.horizontal,
+                  pageController: _pageController,
+                  child: PageView.builder(
+                    controller: _pageController,
+                    itemCount: tabs.length,
+                    onPageChanged: (int i) =>
+                        setState(() => _selectedTab = i),
+                    itemBuilder: (BuildContext context, int index) =>
+                        _tabContent(index),
+                  ),
                 ),
               ),
             ],
@@ -198,38 +204,42 @@ class _TabBar extends StatelessWidget {
         children: <Widget>[
           for (int i = 0; i < tabs.length; i++)
             Expanded(
-              child: InkWell(
-                onTap: () => onTap(i),
-                child: Padding(
-                  padding: const EdgeInsets.only(top: VboxSpacing.sm),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(
-                        tabs[i],
-                        style: TextStyle(
-                          fontSize: VboxTypography.s15,
-                          fontWeight: selectedIndex == i
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          color: selectedIndex == i
-                              ? scheme.primary
-                              : scheme.onSurfaceVariant,
+              child: FocusRing(
+                radius: BorderRadius.circular(VboxRadii.r8),
+                child: InkWell(
+                  onTap: () => onTap(i),
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: VboxSpacing.sm),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text(
+                          tabs[i],
+                          style: TextStyle(
+                            fontSize: VboxTypography.s15,
+                            fontWeight: selectedIndex == i
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                            color: selectedIndex == i
+                                ? scheme.primary
+                                : scheme.onSurfaceVariant,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: VboxSpacing.sm),
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        width: VboxTypography.s24,
-                        height: 3,
-                        decoration: BoxDecoration(
-                          color: selectedIndex == i
-                              ? scheme.primary
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(VboxRadii.r4),
+                        const SizedBox(height: VboxSpacing.sm),
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          width: VboxTypography.s24,
+                          height: 3,
+                          decoration: BoxDecoration(
+                            color: selectedIndex == i
+                                ? scheme.primary
+                                : Colors.transparent,
+                            borderRadius:
+                                BorderRadius.circular(VboxRadii.r4),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -388,17 +398,20 @@ class _CategoryTabState extends State<_CategoryTab> {
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return GridView.builder(
-        padding: const EdgeInsets.all(VboxSpacing.md),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 3,
-          mainAxisSpacing: VboxSpacing.md,
-          crossAxisSpacing: VboxSpacing.md,
-          childAspectRatio: 0.72,
+      return RemoteScrollable(
+        axis: Axis.vertical,
+        child: GridView.builder(
+          padding: const EdgeInsets.all(VboxSpacing.md),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            mainAxisSpacing: VboxSpacing.md,
+            crossAxisSpacing: VboxSpacing.md,
+            childAspectRatio: 0.72,
+          ),
+          itemCount: 9,
+          itemBuilder: (BuildContext context, int index) =>
+              const MdtvCategoryCard(name: '', placeholder: true),
         ),
-        itemCount: 9,
-        itemBuilder: (BuildContext context, int index) =>
-            const MdtvCategoryCard(name: '', placeholder: true),
       );
     }
     if (_error != null && _categories.isEmpty) {
@@ -407,22 +420,25 @@ class _CategoryTabState extends State<_CategoryTab> {
     if (_categories.isEmpty) {
       return const MdtvEmptyHint(text: '暂无分类');
     }
-    return GridView.builder(
-      padding: const EdgeInsets.all(VboxSpacing.md),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        mainAxisSpacing: VboxSpacing.md,
-        crossAxisSpacing: VboxSpacing.md,
-        childAspectRatio: 0.72,
+    return RemoteScrollable(
+      axis: Axis.vertical,
+      child: GridView.builder(
+        padding: const EdgeInsets.all(VboxSpacing.md),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 3,
+          mainAxisSpacing: VboxSpacing.md,
+          crossAxisSpacing: VboxSpacing.md,
+          childAspectRatio: 0.72,
+        ),
+        itemCount: _categories.length,
+        itemBuilder: (BuildContext context, int index) {
+          final MdtvCategory c = _categories[index];
+          return MdtvCategoryCard(
+            name: c.name,
+            onTap: () => widget.onOpenCategory(c),
+          );
+        },
       ),
-      itemCount: _categories.length,
-      itemBuilder: (BuildContext context, int index) {
-        final MdtvCategory c = _categories[index];
-        return MdtvCategoryCard(
-          name: c.name,
-          onTap: () => widget.onOpenCategory(c),
-        );
-      },
     );
   }
 }
@@ -481,9 +497,12 @@ class _TagTabState extends State<_TagTab> {
     if (_tags.isEmpty) {
       return const MdtvEmptyHint(text: '暂无标签');
     }
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(VboxSpacing.lg),
-      child: MdtvTagCloud(tags: _tags, onTap: widget.onOpenTag),
+    return RemoteScrollable(
+      axis: Axis.vertical,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(VboxSpacing.lg),
+        child: MdtvTagCloud(tags: _tags, onTap: widget.onOpenTag),
+      ),
     );
   }
 }
