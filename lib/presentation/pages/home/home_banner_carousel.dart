@@ -15,6 +15,7 @@ import '../../../domain/entities/spider/spider.dart';
 import '../../lifecycle/vbox_lifecycle_mixin.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/platform_async_image.dart';
 
 /// 首页轮播。
@@ -131,11 +132,14 @@ class _HomeBannerCarouselState extends State<HomeBannerCarousel>
               }
               return false;
             },
-            child: PageView.builder(
-              controller: _pageController,
-              itemCount: widget.items.length,
-              onPageChanged: (int i) => setState(() => _page = i),
-              itemBuilder: (BuildContext context, int i) {
+            child: RemoteScrollable(
+              axis: Axis.horizontal,
+              pageController: _pageController,
+              child: PageView.builder(
+                controller: _pageController,
+                itemCount: widget.items.length,
+                onPageChanged: (int i) => setState(() => _page = i),
+                itemBuilder: (BuildContext context, int i) {
                 final VodItem vod = widget.items[i];
                 return Padding(
                   padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
@@ -177,6 +181,7 @@ class _HomeBannerCarouselState extends State<HomeBannerCarousel>
                   ),
                 );
               },
+              ),
             ),
           ),
         ),
