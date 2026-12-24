@@ -107,7 +107,20 @@ Widget _shell({
       ),
       Provider<DoubanUseCases>.value(value: buildDoubanUseCases()),
     ],
-    child: const MaterialApp(home: HomeShellPage()),
+    // RemoteScope/TenFootScaler 已提升到 app.dart 的 MaterialApp.builder（覆盖所有路由），
+    // 测试宿主同步加 builder，模拟真实壳层。
+    child: MaterialApp(
+      builder: (BuildContext context, Widget? child) {
+        final UiFormController form = Provider.of<UiFormController>(
+          context,
+          listen: false,
+        );
+        final Widget content = child ?? const SizedBox.shrink();
+        if (form.modality != InputModality.remote) return content;
+        return TenFootScaler(child: content);
+      },
+      home: const HomeShellPage(),
+    ),
   );
 }
 
