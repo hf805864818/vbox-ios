@@ -13,6 +13,9 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../ui_mode/ui_mode.dart';
 
 import 'tv_focus_style.dart';
 
@@ -81,6 +84,16 @@ class _FocusableTapState extends State<FocusableTap> {
 
   FocusNode get _node => widget.focusNode ?? (_ownNode ??= FocusNode());
 
+  bool get _remote {
+    try {
+      return context.select<UiFormController, bool>(
+        (UiFormController c) => c.modality == InputModality.remote,
+      );
+    } catch (_) {
+      return true; // 独立测试/预览宿主：按遥控可见（原行为）。
+    }
+  }
+
   @override
   void dispose() {
     _ownNode?.dispose();
@@ -111,7 +124,7 @@ class _FocusableTapState extends State<FocusableTap> {
     final bool enabled = widget.onTap != null;
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final Color color = widget.focusColor ?? scheme.primary;
-    final bool show = _focused && enabled;
+    final bool show = _focused && enabled && _remote;
 
     return Semantics(
       button: true,
@@ -122,7 +135,10 @@ class _FocusableTapState extends State<FocusableTap> {
         focusNode: _node,
         autofocus: widget.autofocus,
         enabled: enabled,
-        onShowFocusHighlight: _onFocusChange,
+        // 关键：用 onFocusChange 而不是 onShowFocusHighlight —— 后者依赖
+        // FocusHighlightMode.traditional（Android 无鼠标默认是 touch，首键前
+        // 聚焦时不会触发）→ 真机焦点环/放大可能永不亮。
+        onFocusChange: _onFocusChange,
         actions: <Type, Action<Intent>>{
           ActivateIntent: CallbackAction<ActivateIntent>(
             onInvoke: (ActivateIntent intent) {
