@@ -16,12 +16,14 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../../data/datasources/local/push_play_store.dart';
 import '../../../domain/entities/push/push_play.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../ui_mode/ui_mode.dart';
 import 'push_play_detail_page.dart';
 import '../../widgets/input/input.dart';
 
@@ -56,6 +58,16 @@ class _PushPlayPageState extends State<PushPlayPage> {
   }
 
   PushPlayStore get _resolvedStore => _store;
+
+  /// 当前是否遥控模态（宿主未注入 [UiFormController] 时按触摸处理）。
+  bool _isRemote(BuildContext context) {
+    try {
+      return Provider.of<UiFormController>(context, listen: true).modality ==
+          InputModality.remote;
+    } catch (_) {
+      return false;
+    }
+  }
 
   // ─────────────── 编辑操作（对齐 iOS）───────────────
 
@@ -370,87 +382,98 @@ class _PushPlayPageState extends State<PushPlayPage> {
 
   Widget _itemCard(PushPlayItem item, ColorScheme scheme) {
     final List<PushPlayEpisode>? episodes = item.episodes;
-    return GestureDetector(
-      onLongPress: () => _confirmRemoveOne(item),
-      child: FocusRing(
-        radius: BorderRadius.circular(VboxRadii.r12),
-        child: Container(
-        padding: const EdgeInsets.all(VboxSpacing.md),
-        decoration: BoxDecoration(
-          color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
-          borderRadius: BorderRadius.circular(VboxRadii.r12),
-        ),
-        child: Row(
-          children: <Widget>[
-            _typeIconBox(scheme, item.type, 50),
-            const SizedBox(width: VboxSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    item.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: VboxTypography.s15,
-                      fontWeight: FontWeight.w500,
-                      color: scheme.onSurface,
-                    ),
+    // 卡片本身原本没有 onTap（详情/播放由右侧播放按钮 `_playItem` 进入）：
+    //   · 触摸端保持原样（外层长按删除 + FocusRing 监听播放按钮焦点）；
+    //   · 遥控端外面再包 FocusableTap：整卡可聚焦，OK 键直接进详情/播放。
+    final Widget content = Container(
+      padding: const EdgeInsets.all(VboxSpacing.md),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(VboxRadii.r12),
+      ),
+      child: Row(
+        children: <Widget>[
+          _typeIconBox(scheme, item.type, 50),
+          const SizedBox(width: VboxSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  item.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: VboxTypography.s15,
+                    fontWeight: FontWeight.w500,
+                    color: scheme.onSurface,
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    item.url,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: VboxTypography.s12,
-                      color: scheme.onSurfaceVariant,
-                    ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  item.url,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: VboxTypography.s12,
+                    color: scheme.onSurfaceVariant,
                   ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: <Widget>[
-                      Container(
-                        padding: VboxSpacing.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: scheme.primary.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          item.type.displayName,
-                          style: TextStyle(
-                            fontSize: VboxTypography.s11,
-                            color: scheme.primary,
-                          ),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: <Widget>[
+                    Container(
+                      padding: VboxSpacing.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: scheme.primary.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        item.type.displayName,
+                        style: TextStyle(
+                          fontSize: VboxTypography.s11,
+                          color: scheme.primary,
                         ),
                       ),
-                      if (episodes != null && episodes.isNotEmpty) ...<Widget>[
-                        const SizedBox(width: VboxSpacing.sm),
-                        Text(
-                          '${episodes.length} 集',
-                          style: TextStyle(
-                            fontSize: VboxTypography.s11,
-                            color: scheme.onSurfaceVariant,
-                          ),
+                    ),
+                    if (episodes != null && episodes.isNotEmpty) ...<Widget>[
+                      const SizedBox(width: VboxSpacing.sm),
+                      Text(
+                        '${episodes.length} 集',
+                        style: TextStyle(
+                          fontSize: VboxTypography.s11,
+                          color: scheme.onSurfaceVariant,
                         ),
-                      ],
+                      ),
                     ],
-                  ),
-                ],
-              ),
+                  ],
+                ),
+              ],
             ),
-            const SizedBox(width: VboxSpacing.sm),
-            IconButton(
-              tooltip: '播放',
-              iconSize: 32,
-              onPressed: () => _playItem(item),
-              icon: Icon(Icons.play_circle_fill, color: scheme.primary),
-            ),
-          ],
-        ),
-        ),
+          ),
+          const SizedBox(width: VboxSpacing.sm),
+          IconButton(
+            tooltip: '播放',
+            iconSize: 32,
+            onPressed: () => _playItem(item),
+            icon: Icon(Icons.play_circle_fill, color: scheme.primary),
+          ),
+        ],
       ),
+    );
+    return GestureDetector(
+      onLongPress: () => _confirmRemoveOne(item),
+      child: _isRemote(context)
+          ? FocusableTap(
+              onTap: () => _playItem(item),
+              borderRadius: BorderRadius.circular(VboxRadii.r12),
+              semanticLabel: '${item.title}，播放',
+              child: content,
+            )
+          : FocusRing(
+              radius: BorderRadius.circular(VboxRadii.r12),
+              child: content,
+            ),
     );
   }
 
