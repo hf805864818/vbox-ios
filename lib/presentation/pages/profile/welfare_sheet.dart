@@ -20,6 +20,7 @@ import '../../theme/tokens/typography.dart';
 import '../../theme/vbox_haptics.dart';
 import '../../welfare/welfare_controller.dart';
 import '../../widgets/vbox/vbox.dart';
+import '../../widgets/input/input.dart';
 import '../welfare/welfare_settings_page.dart';
 
 /// 弹出福利专区弹窗（两阶段）。
@@ -96,7 +97,8 @@ class _WelfareSheetState extends State<_WelfareSheet> {
         constraints: BoxConstraints(
           minHeight: MediaQuery.sizeOf(context).height * 0.5,
         ),
-        child: Padding(
+        child: RemoteScrollable(
+          child: Padding(
           padding: const EdgeInsets.fromLTRB(
             VboxSpacing.xl,
             VboxSpacing.sm,
@@ -114,6 +116,7 @@ class _WelfareSheetState extends State<_WelfareSheet> {
               else
                 _managePhase(controller, accent, secondary),
             ],
+          ),
           ),
         ),
       ),
@@ -190,12 +193,13 @@ class _WelfareSheetState extends State<_WelfareSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        TextField(
+        RemoteTextField(
           controller: _password,
           obscureText: true,
           keyboardType: TextInputType.number,
           textAlign: TextAlign.center,
           autofocus: false,
+          hintText: '请输入解锁密码',
           style: const TextStyle(fontSize: VboxTypography.s18),
           decoration: InputDecoration(
             hintText: '请输入解锁密码',
