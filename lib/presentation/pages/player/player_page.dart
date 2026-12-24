@@ -21,6 +21,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../core/utils/logger.dart';
@@ -57,6 +58,7 @@ import '../../theme/tokens/typography.dart';
 import '../../theme/vbox_haptics.dart';
 import '../../ui_mode/ui_mode.dart';
 import '../../widgets/download/download_overlay_widgets.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/player/cast/cast_controller.dart';
 import '../../widgets/player/cast/cast_device_sheet.dart';
 import '../../widgets/player/danmaku/danmaku_overlay.dart';
@@ -320,6 +322,21 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   /// 视频区手势控制器（UI-F1：亮度 / 音量 / 快进快退）。
   late final PlayerGestureController _gestures;
 
+  /// 屏幕控制桥（亮度 / 音量；手势与遥控音量键共用同一实例，保证读数一致）。
+  late final ScreenControlsBridge _screenControls;
+
+  /// 遥控左右键快进 / 快退步长（毫秒）。
+  static const int _remoteSeekStepMs = 5000;
+
+  /// 遥控上下键音量步长（0.0 ~ 1.0）。
+  static const double _remoteVolumeStep = 0.05;
+
+  /// 上一次观测到的「任一面板打开」状态（供 [PopScope.canPop] 刷新）。
+  bool _panelOpenCached = false;
+
+  /// 页面根焦点节点（遥控键位入口；控制栏子控件聚焦后，方向 / OK 交框架）。
+  final FocusNode _keyFocusNode = FocusNode(debugLabel: 'player-root-key');
+
   /// 手势提示浮层数据（非 null 时显示 `PlayerGestureHud`）。
   GestureAdjustment? _gestureHud;
 
@@ -403,10 +420,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _castController = CastController(service: _castService);
     _controls.castAvailable = _castController.isAvailable;
     // UI-F1 视频区手势（亮度 / 音量 / 快进快退）；初值异步读取，失败保持 0.5。
-    _gestures = PlayerGestureController(screen: _createScreenControlsBridge());
+    _screenControls = _createScreenControlsBridge();
+    _gestures = PlayerGestureController(screen: _screenControls);
     unawaited(_gestures.load());
     _bindPlayer();
     _bindControls();
+    // 面板开合会改变 PopScope.canPop：仅在「任一面板开合」翻转时重建页面。
+    _controls.addListener(_onControlsPanelStateChanged);
+    _panelOpenCached = _controls.hasAnyPanelOpen;
     _autoPlayNext = AutoPlayNextController(
       enabled: _playback.autoPlayNext,
       onAdvance: () => unawaited(_advanceNext()),
@@ -537,10 +558,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
         title: const Text('发送弹幕'),
-        content: TextField(
+        content: RemoteTextField(
           controller: input,
           autofocus: true,
           maxLength: 100,
+          hintText: '输入弹幕内容',
           decoration: const InputDecoration(hintText: '输入弹幕内容'),
         ),
         actions: <Widget>[
@@ -861,10 +883,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
         title: const Text('加载字幕'),
-        content: TextField(
+        content: RemoteTextField(
           controller: input,
           autofocus: true,
+          hintText: '字幕文件地址（.srt / .vtt / .ass）',
           keyboardType: TextInputType.url,
+          textInputAction: TextInputAction.done,
+          actionHint: '完成',
           decoration: const InputDecoration(
             hintText: '字幕文件地址（.srt / .vtt / .ass）',
           ),
@@ -1967,8 +1992,217 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
+  // ─────────────── 遥控（D-pad / OK / 媒体键） ───────────────
+
+  /// 当前是否遥控模态（宿主未注入 [UiFormController] 时按触摸处理）。
+  bool get _isRemote {
+    try {
+      return Provider.of<UiFormController>(context, listen: false).modality ==
+          InputModality.remote;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 面板开合翻转时刷新本页（仅为了同步 [PopScope.canPop]）。
+  ///
+  /// 不监听进度类高频通知：只在「任一面板打开」布尔值翻转时 setState。
+  void _onControlsPanelStateChanged() {
+    final bool open = _controls.hasAnyPanelOpen;
+    if (open == _panelOpenCached) return;
+    _panelOpenCached = open;
+    if (!mounted) return;
+    // 面板可能由子组件回调在 build/布局阶段触发 notify；延后一帧再重建。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  /// 遥控左右键：相对当前位置跳转 ±5s（走既有 `_controls.onSeek` 管线，
+  /// 与手势拖拽共用弹幕重排 + 加载层 + `_player.seekTo`）。
+  void _remoteSeek(int deltaMs) {
+    final void Function(int positionMs)? seek = _controls.onSeek;
+    if (seek == null) return;
+    if (_controls.isLive || _controls.durationMs <= 0) return;
+    final int target = (_controls.positionMs + deltaMs)
+        .clamp(0, _controls.durationMs)
+        .toInt();
+    if (target == _controls.positionMs) return;
+    seek(target);
+    if (mounted) {
+      setState(() => _gestureHud = GestureAdjustment(
+            mode: GestureMode.seek,
+            seekSeconds: target / 1000.0,
+            label: '${PlayerControlsController.formatTime(target)} / '
+                '${PlayerControlsController.formatTime(_controls.durationMs)}',
+          ));
+      _gestureHudTimer?.cancel();
+      _gestureHudTimer = Timer(const Duration(milliseconds: 1500), () {
+        if (mounted && _gestureHud != null) {
+          setState(() => _gestureHud = null);
+        }
+      });
+      if (_controlsVisible) _scheduleHide();
+    }
+  }
+
+  /// 遥控上下键：音量 ±5%（与手势纵滑共用同一 [ScreenControlsBridge]），
+  /// 并复用音量 HUD 回显。
+  Future<void> _remoteVolume(int direction) async {
+    final double base = _gestures.volume;
+    final double next =
+        clamp01(base + direction * _remoteVolumeStep);
+    _gestures.volume = next;
+    await _screenControls.setVolume(next);
+    if (!mounted) return;
+    setState(() => _gestureHud = GestureAdjustment(
+          mode: GestureMode.volume,
+          volume: next,
+          label: '音量 ${(next * 100).round()}%',
+        ));
+    _gestureHudSeq++;
+    _gestureHudTimer?.cancel();
+    _gestureHudTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted && _gestureHud != null) {
+        setState(() => _gestureHud = null);
+      }
+    });
+  }
+
+  /// 遥控 / 媒体键入口（仅 `InputModality.remote` 下生效，其余一律 ignored）。
+  ///
+  ///  - 控制栏隐藏：方向键 / OK / 媒体键先唤出控制栏；
+  ///  - 控制栏可见：左右 ±5s、上下音量 ±5%，OK 交框架激活当前焦点；
+  ///    媒体键走既有播放 / 暂停 / 上下集回调；
+  ///  - 任一面板打开时：左右交给焦点在面板内移动，不 seek（避免误触）；
+  ///    返回 / 媒体键仍按上述处理。
+  KeyEventResult _onPlayerKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    if (!_isRemote) return KeyEventResult.ignored;
+    // 错误态：只保留返回（PopScope）/ 交框架，其余键不唤控制栏。
+    if (_errorMessage != null) return KeyEventResult.ignored;
+    final LogicalKeyboardKey key = event.logicalKey;
+    final bool panelOpen = _controls.hasAnyPanelOpen;
+    final bool locked = _controls.orientationLocked;
+    // 当前焦点是否仍停在页面根节点（未进入任何可聚焦控件）。
+    final bool onRoot = FocusManager.instance.primaryFocus == node;
+
+    const Set<LogicalKeyboardKey> mediaKeys = <LogicalKeyboardKey>{
+      LogicalKeyboardKey.mediaPlayPause,
+      LogicalKeyboardKey.mediaPlay,
+      LogicalKeyboardKey.mediaPause,
+      LogicalKeyboardKey.mediaStop,
+      LogicalKeyboardKey.mediaTrackNext,
+      LogicalKeyboardKey.mediaTrackPrevious,
+    };
+    const Set<LogicalKeyboardKey> okKeys = <LogicalKeyboardKey>{
+      LogicalKeyboardKey.select,
+      LogicalKeyboardKey.enter,
+      LogicalKeyboardKey.numpadEnter,
+      LogicalKeyboardKey.gameButtonA,
+    };
+    const Set<LogicalKeyboardKey> dpadKeys = <LogicalKeyboardKey>{
+      LogicalKeyboardKey.arrowLeft,
+      LogicalKeyboardKey.arrowRight,
+      LogicalKeyboardKey.arrowUp,
+      LogicalKeyboardKey.arrowDown,
+    };
+
+    // 媒体键：无论控制栏显隐都直达既有回调（方向锁定态仅放行播放 / 暂停）。
+    if (mediaKeys.contains(key)) {
+      if (key == LogicalKeyboardKey.mediaPlayPause ||
+          key == LogicalKeyboardKey.mediaPlay ||
+          key == LogicalKeyboardKey.mediaPause) {
+        if (_controls.onTogglePlay == null) return KeyEventResult.ignored;
+        _controls.togglePlay();
+        if (_controlsVisible) _scheduleHide();
+        return KeyEventResult.handled;
+      }
+      if (locked) return KeyEventResult.ignored;
+      if (key == LogicalKeyboardKey.mediaTrackNext) {
+        if (_controls.onNextEpisode != null && _controls.hasNextEpisode) {
+          _controls.goNextEpisode();
+        }
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.mediaTrackPrevious) {
+        if (_controls.onPrevEpisode != null && _controls.hasPrevEpisode) {
+          _controls.goPrevEpisode();
+        }
+        return KeyEventResult.handled;
+      }
+      // mediaStop：无停止回调（播放器只暴露 play/pause/togglePlay），
+      // 映射为「暂停」并返回 ignored 之外的 handled 以免穿透。
+      if (_controls.onTogglePlay != null && _controls.isPlaying) {
+        _controls.togglePlay();
+      }
+      return KeyEventResult.handled;
+    }
+
+    final bool isOk = okKeys.contains(key);
+    final bool isDpad = dpadKeys.contains(key);
+    if (!isOk && !isDpad) return KeyEventResult.ignored;
+
+    // 锁定态：任何方向键 / OK 只唤出锁按钮（与触摸点击屏幕一致）。
+    if (locked) {
+      if (isOk || isDpad) {
+        // 借 _toggleControls 的锁定态分支：显示 3s 锁按钮。
+        _toggleControls();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+
+    // 面板打开 / 焦点已在控制层子控件（按钮、滑杆、列表项）上：
+    // 方向键 / OK 全部交给框架做焦点导航与激活，不抢做 seek。
+    if (panelOpen) return KeyEventResult.ignored;
+    if (!onRoot) return KeyEventResult.ignored;
+
+    // 控制栏隐藏：方向键 / OK 先唤出控制栏。
+    if (!_controlsVisible) {
+      _toggleControls();
+      return KeyEventResult.handled;
+    }
+
+    // 控制栏可见：OK / Enter 交框架激活当前焦点控件（返回 ignored）。
+    if (isOk) return KeyEventResult.ignored;
+
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      if (event is KeyDownEvent) {
+        _remoteSeek(-_remoteSeekStepMs);
+      } else {
+        // 长按重复：继续按步长快退（每次 1s，避免加速过快）。
+        _remoteSeek(-1000);
+      }
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowRight) {
+      if (event is KeyDownEvent) {
+        _remoteSeek(_remoteSeekStepMs);
+      } else {
+        _remoteSeek(1000);
+      }
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowUp) {
+      unawaited(_remoteVolume(1));
+      if (_controlsVisible) _scheduleHide();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowDown) {
+      unawaited(_remoteVolume(-1));
+      if (_controlsVisible) _scheduleHide();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   @override
   void dispose() {
+    _controls.removeListener(_onControlsPanelStateChanged);
+    _keyFocusNode.dispose();
     _nativeLogSub?.cancel();
     _nativeLogSub = null;
     _hideTimer?.cancel();
@@ -2020,12 +2254,29 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         if (mounted) setState(_syncDanmakuController);
       });
     }
+    // 返回两级：控制栏 / 面板显示时先收起，再按一次才退出页面。
+    // 控件显隐变化由 [_controlsVisible] / [_panelOpenCached] 驱动重建 canPop。
+    final bool canPop = !_controlsVisible && !_panelOpenCached;
     return PopScope(
-      canPop: true,
+      canPop: canPop,
       onPopInvokedWithResult: (bool didPop, Object? result) {
-        if (didPop) _restoreSystemUi();
+        if (didPop) {
+          _restoreSystemUi();
+          return;
+        }
+        // 未 pop：面板优先关面板；否则收起控制栏。下次返回放行即可退出。
+        if (_controls.hasAnyPanelOpen) {
+          _controls.closeAllPanels();
+        } else if (_controlsVisible) {
+          setState(() => _controlsVisible = false);
+          _hideTimer?.cancel();
+        }
       },
-      child: Scaffold(
+      child: Focus(
+        focusNode: _keyFocusNode,
+        autofocus: true,
+        onKeyEvent: _onPlayerKey,
+        child: Scaffold(
         backgroundColor: Colors.black,
         body: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -2167,6 +2418,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             ],
           ),
         ),
+      ),
       ),
     );
   }
