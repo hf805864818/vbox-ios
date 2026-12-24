@@ -406,7 +406,10 @@ class _DoubanBannerState extends State<_DoubanBanner> {
           children: <Widget>[
             SizedBox(
               height: height,
-              child: PageView.builder(
+              child: RemoteScrollable(
+                axis: Axis.horizontal,
+                pageController: _controller,
+                child: PageView.builder(
                 controller: _controller,
                 itemCount: _items.length,
                 onPageChanged: (int i) => setState(() => _page = i),
@@ -499,6 +502,7 @@ class _DoubanBannerState extends State<_DoubanBanner> {
                     ),
                   );
                 },
+              ),
               ),
             ),
             const SizedBox(height: VboxSpacing.sm),
