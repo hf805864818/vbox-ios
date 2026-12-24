@@ -330,21 +330,22 @@ class _PushPlayPageState extends State<PushPlayPage> {
   // ─────────────── 列表（对齐 iOS `listView`）───────────────
 
   Widget _listView(List<PushPlayItem> items, ColorScheme scheme) {
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(
-        VboxSpacing.lg,
-        VboxSpacing.md,
-        VboxSpacing.lg,
-        VboxSpacing.xxl,
-      ),
-      itemCount: items.length,
-      itemBuilder: (BuildContext context, int index) {
-        final PushPlayItem item = items[index];
-        return Padding(
-          padding: const EdgeInsets.only(bottom: VboxSpacing.md),
-          child: _editMode
-              ? _editItemCard(item, scheme)
-              : Dismissible(
+    return RemoteScrollable(
+      child: ListView.builder(
+        padding: const EdgeInsets.fromLTRB(
+          VboxSpacing.lg,
+          VboxSpacing.md,
+          VboxSpacing.lg,
+          VboxSpacing.xxl,
+        ),
+        itemCount: items.length,
+        itemBuilder: (BuildContext context, int index) {
+          final PushPlayItem item = items[index];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: VboxSpacing.md),
+            child: _editMode
+                ? _editItemCard(item, scheme)
+                : Dismissible(
                   key: ValueKey<String>('push-${item.id}'),
                   direction: DismissDirection.endToStart,
                   background: Container(
@@ -358,9 +359,10 @@ class _PushPlayPageState extends State<PushPlayPage> {
                   ),
                   onDismissed: (_) => _resolvedStore.removeItem(item),
                   child: _itemCard(item, scheme),
-                ),
-        );
-      },
+                  ),
+          );
+        },
+      ),
     );
   }
 
@@ -370,7 +372,9 @@ class _PushPlayPageState extends State<PushPlayPage> {
     final List<PushPlayEpisode>? episodes = item.episodes;
     return GestureDetector(
       onLongPress: () => _confirmRemoveOne(item),
-      child: Container(
+      child: FocusRing(
+        radius: BorderRadius.circular(VboxRadii.r12),
+        child: Container(
         padding: const EdgeInsets.all(VboxSpacing.md),
         decoration: BoxDecoration(
           color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
@@ -444,6 +448,7 @@ class _PushPlayPageState extends State<PushPlayPage> {
               icon: Icon(Icons.play_circle_fill, color: scheme.primary),
             ),
           ],
+        ),
         ),
       ),
     );
@@ -675,8 +680,9 @@ class _PushPlayAddSheetState extends State<PushPlayAddSheet> {
               ),
             ),
             const SizedBox(height: VboxSpacing.sm),
-            TextField(
+            RemoteTextField(
               controller: _title,
+              hintText: '自动识别，可自定义',
               decoration: InputDecoration(
                 hintText: '自动识别，可自定义',
                 hintStyle: TextStyle(
@@ -711,10 +717,11 @@ class _PushPlayAddSheetState extends State<PushPlayAddSheet> {
               ),
             ),
             const SizedBox(height: VboxSpacing.sm),
-            TextField(
+            RemoteTextField(
               controller: _url,
               maxLines: 4,
               minLines: 3,
+              hintText: '粘贴网盘或视频链接',
               decoration: InputDecoration(
                 hintText: '粘贴网盘或视频链接',
                 hintStyle: TextStyle(
@@ -832,9 +839,13 @@ class _PushPlayAddSheetState extends State<PushPlayAddSheet> {
             : scheme.onSurface.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(VboxRadii.r8),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => setState(() => _selectedType = type),
-          child: Padding(
+        child: FocusRing(
+          radius: BorderRadius.circular(VboxRadii.r8),
+          strokeWidth: TvFocusStyle.strokeSmall,
+          scaleOnFocus: 1.0,
+          child: InkWell(
+            onTap: () => setState(() => _selectedType = type),
+            child: Padding(
             padding: VboxSpacing.symmetric(
               horizontal: VboxSpacing.md,
               vertical: 8,
@@ -856,6 +867,7 @@ class _PushPlayAddSheetState extends State<PushPlayAddSheet> {
                   ),
                 ),
               ],
+            ),
             ),
           ),
         ),
