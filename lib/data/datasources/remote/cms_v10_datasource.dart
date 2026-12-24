@@ -62,8 +62,12 @@ class CmsV10Datasource {
     if (page < 1) {
       return const Err<CmsV10VideoPage>(ValidationFailure('页码必须 ≥ 1'));
     }
+    // ac=videolist（苹果 CMS 完整列表接口）：与 ac=list 分页/分页元信息一致，
+    // 但每项额外带 vod_pic / type_name / vod_year / vod_area / vod_actor 等完整字段。
+    // ac=list 的精简项**不返回 vod_pic**（实测 360资源/极速资源等），
+    // 短剧列表/「猜你喜欢」需要封面与同类字段，故列表统一走 videolist。
     final Map<String, String> params = <String, String>{
-      'ac': 'list',
+      'ac': 'videolist',
       'pg': '$page',
     };
     if (typeId != null && typeId.trim().isNotEmpty) {
@@ -71,7 +75,16 @@ class CmsV10Datasource {
     }
     params.addAll(_filterParams(filters));
 
-    final Result<Map<String, Object?>> body = await _getJson(baseUrl, params);
+    Result<Map<String, Object?>> body = await _getJson(baseUrl, params);
+    if (body.failureOrNull != null || _listOf(body).isEmpty) {
+      // 老 CMS 不认 ac=videolist（失败或空列表）→ 回退 ac=list（对齐原行为）。
+      final Map<String, String> legacy = Map<String, String>.of(params)
+        ..['ac'] = 'list';
+      final Result<Map<String, Object?>> fallback = await _getJson(baseUrl, legacy);
+      if (fallback.failureOrNull == null && _listOf(fallback).isNotEmpty) {
+        body = fallback;
+      }
+    }
     final Failure? failure = body.failureOrNull;
     if (failure != null) return Err<CmsV10VideoPage>(failure);
 
@@ -87,6 +100,11 @@ class CmsV10Datasource {
       total: JsonUtils.pickInt(json, 'total'),
     ));
   }
+
+  /// 取响应 `list` 数组（无则空）。
+  static List<Map<String, Object?>> _listOf(
+          Result<Map<String, Object?>> body) =>
+      JsonUtils.asMapList(body.valueOrNull?['list']);
 
   /// 分类内容列表（无分页元信息便捷方法）。
   Future<Result<List<CmsV10Video>>> fetchVideos(
@@ -247,6 +265,28 @@ class CmsV10Datasource {
     }
     final String host = Uri.tryParse(baseUrl)?.host ?? '';
     return Success<CmsV10Detail>(CmsV10Detail.fromJson(list.first, host));
+  }
+
+  /// 批量按 id 取完整条目（`?ac=detail&ids=1,2,3`）：用于列表缺 `vod_pic` 时补封面。
+  ///
+  /// 单个 ids 请求即可（苹果 CMS 详情接口支持逗号分隔批量），
+  /// 失败/为空返回空列表（调用方保持原有列表，不因补封面失败报错）。
+  Future<List<CmsV10Video>> fetchVideosByIds(String baseUrl, List<String> ids) async {
+    final String joined = ids
+        .map((String e) => e.trim())
+        .where((String e) => e.isNotEmpty)
+        .join(',');
+    if (joined.isEmpty) return const <CmsV10Video>[];
+    final Result<Map<String, Object?>> body = await _getJson(
+      baseUrl,
+      <String, String>{'ac': 'detail', 'ids': joined},
+    );
+    final Map<String, Object?> json =
+        body.valueOrNull ?? const <String, Object?>{};
+    final String host = Uri.tryParse(baseUrl)?.host ?? '';
+    return JsonUtils.asMapList(json['list'])
+        .map((Map<String, Object?> j) => CmsV10Video.fromJson(j, host))
+        .toList(growable: false);
   }
 
   // ── 内部 ──
