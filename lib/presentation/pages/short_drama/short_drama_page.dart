@@ -21,12 +21,15 @@ import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
 import '../../widgets/fall_in_card.dart';
+import '../../widgets/input/focus_affordance.dart';
+import '../../widgets/input/tv_focus_style.dart';
 import '../../ui_mode/ui_mode.dart';
 import '../../widgets/adaptive/responsive_grid.dart';
 import '../../widgets/platform_async_image.dart';
 import '../../widgets/skeleton_shimmer.dart';
 import '../../widgets/vbox/vbox.dart';
 import 'short_drama_detail_page.dart';
+import '../../widgets/input/remote_scrollable.dart';
 
 /// 短剧分类关键词（对齐 iOS `ShortDramaService.dramaKeywords`）。
 const List<String> kShortDramaKeywords = <String>[
@@ -86,6 +89,9 @@ class _ShortDramaPageState extends State<ShortDramaPage> {
   late final ContentBrowseUseCases _uc;
   final TextEditingController _controller = TextEditingController();
 
+  /// 搜索框焦点（remote 模态首帧后聚焦）。
+  final FocusNode _searchFocus = FocusNode(debugLabel: 'short_drama_search');
+
   bool _scanning = false;
   Failure? _error;
   List<ShortDramaSource> _sources = const <ShortDramaSource>[];
@@ -108,10 +114,23 @@ class _ShortDramaPageState extends State<ShortDramaPage> {
     super.initState();
     _uc = context.read<ContentBrowseUseCases>();
     _scan();
+    // remote 模态：首帧后把焦点落到搜索框（可见焦点环 + OK 可直接输入）。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      try {
+        final UiFormController form = context.read<UiFormController>();
+        if (form.modality == InputModality.remote) {
+          _searchFocus.requestFocus();
+        }
+      } catch (_) {
+        // 测试宿主未注入 Provider → 忽略。
+      }
+    });
   }
 
   @override
   void dispose() {
+    _searchFocus.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -409,6 +428,7 @@ class _ShortDramaPageState extends State<ShortDramaPage> {
                   Expanded(
                     child: TextField(
                       controller: _controller,
+                      focusNode: _searchFocus,
                       textInputAction: TextInputAction.search,
                       decoration: const InputDecoration(
                         hintText: '搜索短剧',
@@ -603,15 +623,18 @@ class _ShortDramaPageState extends State<ShortDramaPage> {
         );
 
         if (_hasMore) {
-          return NotificationListener<ScrollNotification>(
-            onNotification: (ScrollNotification n) {
-              if (n.metrics.extentAfter < 240) _loadMore();
-              return false;
-            },
-            child: grid,
+          return RemoteScrollable(
+            axis: Axis.vertical,
+            child: NotificationListener<ScrollNotification>(
+              onNotification: (ScrollNotification n) {
+                if (n.metrics.extentAfter < 240) _loadMore();
+                return false;
+              },
+              child: grid,
+            ),
           );
         }
-        return grid;
+        return RemoteScrollable(axis: Axis.vertical, child: grid);
       },
     );
   }
@@ -649,8 +672,13 @@ class ShortDramaCard extends StatelessWidget {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final String remarks = vod.vodRemarks?.trim() ?? '';
 
-    return GestureDetector(
+    // 遥控/键盘可达：FocusableTap（焦点描边 + OK/Enter 触发），触摸仍走点击。
+    return FocusableTap(
       onTap: onTap,
+      borderRadius: BorderRadius.circular(VboxRadii.r8),
+      semanticLabel: vod.vodName,
+      strokeWidth: TvFocusStyle.stroke,
+      scaleOnFocus: TvFocusStyle.scaleLarge,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
