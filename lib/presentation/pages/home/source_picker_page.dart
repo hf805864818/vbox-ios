@@ -12,6 +12,7 @@ import '../../../domain/entities/spider/spider.dart';
 import '../../theme/tokens/colors.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 
 /// 源分组固定顺序（对齐 iOS `SourcePickerSheet.groupedSources` 的 `order`）。
 const List<String> _groupOrder = <String>['网盘', 'API', '站源', 'JS', '论坛'];
@@ -138,8 +139,10 @@ class _SourcePickerPageState extends State<SourcePickerPage> {
             Icon(Icons.search, size: 18, color: scheme.onSurfaceVariant),
             const SizedBox(width: 8),
             Expanded(
-              child: TextField(
+              child: RemoteTextField(
                 controller: _search,
+                hintText: '搜索源...',
+                textInputAction: TextInputAction.search,
                 decoration: const InputDecoration(
                   isDense: true,
                   hintText: '搜索源...',
