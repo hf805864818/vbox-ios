@@ -397,7 +397,9 @@ class VboxDriveAccountCard extends StatelessWidget {
     required String label,
     required IconData icon,
   }) {
-    return Material(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r10),
+      child: Material(
       color: scheme.primary,
       borderRadius: BorderRadius.circular(VboxRadii.r10),
       child: InkWell(
@@ -421,6 +423,7 @@ class VboxDriveAccountCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -454,7 +457,9 @@ class VboxDriveAccountCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: VboxSpacing.sm),
-          TextButton(
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r8),
+            child: TextButton(
             key: ValueKey<String>(CloudDriveAccount.actionKey(account.type)),
             onPressed: onTest,
             style: TextButton.styleFrom(
@@ -473,6 +478,7 @@ class VboxDriveAccountCard extends StatelessWidget {
                 fontWeight: FontWeight.w500,
                 color: scheme.primary,
               ),
+            ),
             ),
           ),
         ],
@@ -629,7 +635,9 @@ class _ManualTokenFallbackCardState extends State<ManualTokenFallbackCard> {
             constraints: const BoxConstraints(maxHeight: 170),
             child: widget.tokens.isEmpty
                 ? _emptyHint(scheme)
-                : ListView.separated(
+                : RemoteScrollable(
+                    axis: Axis.vertical,
+                    child: ListView.separated(
                     shrinkWrap: true,
                     primary: false,
                     padding: EdgeInsets.zero,
@@ -638,12 +646,15 @@ class _ManualTokenFallbackCardState extends State<ManualTokenFallbackCard> {
                         const SizedBox(height: VboxSpacing.sm),
                     itemBuilder: (BuildContext _, int index) =>
                         _tokenRow(scheme, widget.tokens[index]),
+                    ),
                   ),
           ),
           const SizedBox(height: VboxSpacing.md),
           SizedBox(
             width: double.infinity,
-            child: FilledButton.icon(
+            child: FocusRing(
+              radius: BorderRadius.circular(VboxRadii.r12),
+              child: FilledButton.icon(
               onPressed: () => widget.onFetchWeb(_selected),
               icon: const Icon(Icons.public, size: VboxTypography.s16),
               label: const Text(
@@ -657,6 +668,7 @@ class _ManualTokenFallbackCardState extends State<ManualTokenFallbackCard> {
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(VboxRadii.r12),
                 ),
+              ),
               ),
             ),
           ),
@@ -821,7 +833,9 @@ class _ManualTokenFallbackCardState extends State<ManualTokenFallbackCard> {
               ],
             ),
           ),
-          IconButton(
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r8),
+            child: IconButton(
             tooltip: '删除',
             icon: const Icon(
               Icons.delete_outline,
@@ -832,6 +846,7 @@ class _ManualTokenFallbackCardState extends State<ManualTokenFallbackCard> {
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            ),
           ),
         ],
       ),
