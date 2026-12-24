@@ -243,6 +243,7 @@ const List<PrefsKey> kAllPrefsKeys = <PrefsKey>[
   PrefsKey(name: 'app_welfare_password', group: PrefsGroup.appSettings, type: PrefsType.string, storage: PrefsStorage.userDefaults, description: 'AppSettings.swift:164'),
   PrefsKey(name: 'app_welfare_enabled', group: PrefsGroup.appSettings, type: PrefsType.bool, storage: PrefsStorage.userDefaults, description: 'AppSettings.swift:165'),
   PrefsKey(name: 'app_ui_form_override', group: PrefsGroup.appSettings, type: PrefsType.string, storage: PrefsStorage.userDefaults, defaultValue: 'auto', description: '显示模式覆盖 auto|portrait|landscape（默认 auto）：第 2 轮新增（D17，非 iOS 来源，方案 §3.2）'),
+  PrefsKey(name: 'app_last_input_modality', group: PrefsGroup.appSettings, type: PrefsType.string, defaultValue: '', description: '上次输入模态 remote|空串：TV 首键升级后写 remote（P0-5 UiMode 误判兜底）'),
   // ────────────── _group_welfare_ext（6）──────────────
   PrefsKey(name: 'fuli_remote_source_enabled', group: PrefsGroup.welfareExt, type: PrefsType.bool, storage: PrefsStorage.userDefaults, description: 'WelfarePlatformConfigStore.swift:47'),
   PrefsKey(name: 'fuli_remote_source_last_success_time', group: PrefsGroup.welfareExt, type: PrefsType.long, storage: PrefsStorage.userDefaults, description: 'WelfarePlatformConfigStore.swift:49'),
