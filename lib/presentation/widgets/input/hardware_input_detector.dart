@@ -91,8 +91,14 @@ class _HardwareInputDetectorState extends State<HardwareInputDetector> {
     }
     if (form.modality == InputModality.remote) return false;
     form.promoteToRemote();
-    unawaited(PrefsManager.instance
-        .set(HardwareInputDetector.prefKey, 'remote'));
+    // 持久化（测试/未初始化存储下可能抛 StateError → 容错忽略，不影响本次提升）。
+    try {
+      unawaited(PrefsManager.instance
+          .set(HardwareInputDetector.prefKey, 'remote')
+          .catchError((Object _) {}));
+    } catch (_) {
+      // PrefsManager 未初始化：仅本次会话生效。
+    }
     AppLog.info('input', '检测到遥控方向键/OK → 提升为遥控模态（remote）');
     return false; // 不消费按键，正常交给焦点系统
   }
