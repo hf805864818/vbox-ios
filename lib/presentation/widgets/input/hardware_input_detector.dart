@@ -15,7 +15,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/utils/logger.dart';
@@ -79,8 +79,27 @@ class _HardwareInputDetectorState extends State<HardwareInputDetector> {
 
   bool _onKey(KeyEvent event) {
     if (event is! KeyDownEvent) return false;
-    if (!HardwareInputDetector.remoteKeys.contains(event.logicalKey)) {
-      return false;
+    final LogicalKeyboardKey k = event.logicalKey;
+    if (!HardwareInputDetector.remoteKeys.contains(k)) {
+      // 部分国产遥控/红外只发 ENTER：仅当焦点不在文本输入控件时视为遥控 OK。
+      final bool isEnter = k == LogicalKeyboardKey.enter ||
+          k == LogicalKeyboardKey.numpadEnter;
+      if (!isEnter) return false;
+      final FocusNode? pf = FocusManager.instance.primaryFocus;
+      final BuildContext? pc = pf?.context;
+      if (pc != null) {
+        bool editing = pc.widget is EditableText;
+        if (!editing) {
+          pc.visitAncestorElements((Element e) {
+            if (e.widget is EditableText || e.widget is TextField) {
+              editing = true;
+              return false;
+            }
+            return true;
+          });
+        }
+        if (editing) return false;
+      }
     }
     if (!mounted) return false;
     UiFormController? form;
