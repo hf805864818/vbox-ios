@@ -552,6 +552,8 @@ class ContentBrowseUseCases {
         vodRemarks: v.remarks.isEmpty ? null : v.remarks,
         vodYear: v.year.isEmpty ? null : v.year,
         vodArea: v.area.isEmpty ? null : v.area,
+        // 分类名透传（猜你喜欢同类匹配用；对齐 iOS `vod_type`）。
+        vodTypeName: v.typeName.isEmpty ? null : v.typeName,
       );
 
   // ─────────────── 内部：Spider 引擎路径 ───────────────
