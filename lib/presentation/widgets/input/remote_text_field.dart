@@ -231,6 +231,7 @@ class RemoteTextField extends StatefulWidget {
 class _RemoteTextFieldState extends State<RemoteTextField> {
   FocusNode? _ownNode;
   FocusNode? _previousFocus;
+  FocusNode? _lastPrimary;
   bool _focused = false;
 
   FocusNode get _node => widget.focusNode ?? (_ownNode ??= FocusNode());
@@ -239,22 +240,45 @@ class _RemoteTextFieldState extends State<RemoteTextField> {
   void initState() {
     super.initState();
     _node.addListener(_syncFocus);
+    // 记录"切换前的 primaryFocus"：_syncFocus 被调用时 primaryFocus 已经是自身，
+    // 必须通过 FocusManager 监听提前保存上一个非自身的焦点节点。
+    _lastPrimary = FocusManager.instance.primaryFocus;
+    FocusManager.instance.addListener(_trackPrimary);
   }
 
   @override
   void dispose() {
+    FocusManager.instance.removeListener(_trackPrimary);
     _node.removeListener(_syncFocus);
     _ownNode?.dispose();
     super.dispose();
   }
 
+  void _trackPrimary() {
+    final FocusNode? p = FocusManager.instance.primaryFocus;
+    if (p == null || p == _node) return;
+    _lastPrimary = p;
+  }
+
   void _syncFocus() {
     if (!mounted) return;
     if (_focused != _node.hasFocus) {
-      if (_node.hasFocus) {
-        _previousFocus = FocusManager.instance.primaryFocus;
+      final bool gained = _node.hasFocus;
+      if (gained) {
+        _previousFocus = _lastPrimary;
       }
-      setState(() => _focused = _node.hasFocus);
+      setState(() => _focused = gained);
+      if (gained && _remote) {
+        // 兜底：确认 IME 被唤起（部分 TV ROM 焦点到 TextField 不自动弹键盘）。
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_node.hasFocus) return;
+          try {
+            SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+          } catch (_) {
+            // 测试/非移动端无 IME → 忽略。
+          }
+        });
+      }
     }
   }
 
@@ -292,12 +316,34 @@ class _RemoteTextFieldState extends State<RemoteTextField> {
     if (widget.restoreFocusOnSubmit) {
       // 提交后把焦点还给打开编辑前的位置（无则收起键盘）。
       final FocusNode? prev = _previousFocus;
-      if (prev != null && prev.context != null && prev.canRequestFocus) {
-        prev.requestFocus();
-      } else {
-        _node.unfocus();
+      if (prev != null &&
+          prev != _node &&
+          prev.context != null &&
+          prev.context!.mounted &&
+          prev.canRequestFocus) {
+        try {
+          prev.requestFocus();
+          return;
+        } catch (_) {
+          // 旧节点已卸载 → 落到收起键盘分支。
+        }
       }
+      _node.unfocus();
     }
+  }
+
+  /// 遥控 OK（select / gameButtonA）在输入框聚焦时提交（EditableText 默认只认
+  /// enter，DPAD_CENTER 映射的 select 不会触发 onSubmitted）。
+  KeyEventResult _onRemoteKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final LogicalKeyboardKey k = event.logicalKey;
+    if (k == LogicalKeyboardKey.select ||
+        k == LogicalKeyboardKey.gameButtonA) {
+      if (!_node.hasFocus) return KeyEventResult.ignored;
+      _handleSubmitted(widget.controller.text);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   @override
@@ -325,9 +371,17 @@ class _RemoteTextFieldState extends State<RemoteTextField> {
         );
 
     // touch/桌面路径：完全等价原生 TextField（不做任何 decoration 改写）。
-    final InputDecoration effectiveDeco = widget.maxLength != null
+    InputDecoration effectiveDeco = widget.maxLength != null
         ? deco.copyWith(counterText: '')
         : deco;
+    // remote 聚焦显示动作胶囊时，右侧预留空间，避免胶囊盖住输入文本尾部。
+    if (showHint) {
+      final EdgeInsetsGeometry pad = deco.contentPadding ??
+          const EdgeInsets.symmetric(horizontal: 12, vertical: 10);
+      effectiveDeco = effectiveDeco.copyWith(
+        contentPadding: pad.add(const EdgeInsets.only(right: 60)),
+      );
+    }
 
     final Widget field = TextField(
       controller: widget.controller,
@@ -356,8 +410,13 @@ class _RemoteTextFieldState extends State<RemoteTextField> {
 
     if (!remote) return field;
 
-    // remote：外层包主色描边（聚焦时），右侧叠加动作提示胶囊。
-    return AnimatedContainer(
+    // remote：外层包主色描边（聚焦时），右侧叠加动作提示胶囊；
+    // 同时监听 select/gameButtonA 触发提交（EditableText 只认 enter）。
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _onRemoteKey,
+      child: AnimatedContainer(
       duration: TvFocusStyle.duration,
       curve: Curves.easeOut,
       foregroundDecoration: _focused
@@ -393,6 +452,7 @@ class _RemoteTextFieldState extends State<RemoteTextField> {
               ),
             ),
         ],
+      ),
       ),
     );
   }
