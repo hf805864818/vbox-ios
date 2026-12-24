@@ -31,6 +31,7 @@ import '../../../data/datasources/local/source_governance_store.dart';
 import '../../../domain/entities/source/source_governance.dart';
 import '../../../domain/usecases/source_governance_usecases.dart';
 import '../../theme/theme.dart';
+import '../../ui_mode/ui_mode.dart';
 import '../../widgets/input/input.dart';
 import '../../widgets/vbox/vbox_toast.dart';
 
@@ -60,6 +61,16 @@ class _FallbackSliceSourcePageState extends State<FallbackSliceSourcePage> {
 
   SourceGovernanceStore get _store =>
       widget.store ?? SourceGovernanceStore.instance;
+
+  /// 是否遥控模态（宿主未注入 UiFormController 时按触摸处理）。
+  bool get _isRemote {
+    try {
+      return Provider.of<UiFormController>(context, listen: false).modality ==
+          InputModality.remote;
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   void initState() {
@@ -152,6 +163,7 @@ class _FallbackSliceSourcePageState extends State<FallbackSliceSourcePage> {
   /// 添加卡片（对齐 iOS L3250-L3293）。
   Widget _buildAddCard(BuildContext context) {
     final ThemeData theme = Theme.of(context);
+    final bool remote = _isRemote;
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: VboxSpacing.lg),
       padding: const EdgeInsets.all(VboxSpacing.xl),
@@ -171,7 +183,14 @@ class _FallbackSliceSourcePageState extends State<FallbackSliceSourcePage> {
             ),
           ),
           const SizedBox(height: VboxSpacing.lg),
-          _field(theme, label: '源名称', controller: _name, hint: '如：我的资源站'),
+          _field(
+            theme,
+            label: '源名称',
+            controller: _name,
+            hint: '如：我的资源站',
+            autofocus: remote,
+            onSubmitted: (_) => FocusScope.of(context).nextFocus(),
+          ),
           const SizedBox(height: VboxSpacing.lg),
           _field(
             theme,
@@ -179,6 +198,7 @@ class _FallbackSliceSourcePageState extends State<FallbackSliceSourcePage> {
             controller: _api,
             hint: 'https://example.com/api.php/provide/vod',
             url: true,
+            onSubmitted: (_) => unawaited(_add()),
           ),
           const SizedBox(height: VboxSpacing.lg),
           ValueListenableBuilder<TextEditingValue>(
@@ -207,26 +227,29 @@ class _FallbackSliceSourcePageState extends State<FallbackSliceSourcePage> {
       child: Material(
         color: VboxColors.skinPrimaryRose,
         borderRadius: VboxRadii.card,
-        child: InkWell(
-          borderRadius: VboxRadii.card,
-          onTap: disabled ? null : () => unawaited(_add()),
-          child: const Padding(
-            padding: EdgeInsets.symmetric(vertical: VboxSpacing.md),
-            child: Center(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Icon(Icons.add, size: VboxTypography.s18, color: Colors.white),
-                  SizedBox(width: VboxSpacing.xs),
-                  Text(
-                    '添加',
-                    style: TextStyle(
-                      fontSize: VboxTypography.s15,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.white,
+        child: FocusRing(
+          radius: BorderRadius.circular(VboxRadii.r8),
+          child: InkWell(
+            borderRadius: VboxRadii.card,
+            onTap: disabled ? null : () => unawaited(_add()),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: VboxSpacing.md),
+              child: Center(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(Icons.add, size: VboxTypography.s18, color: Colors.white),
+                    SizedBox(width: VboxSpacing.xs),
+                    Text(
+                      '添加',
+                      style: TextStyle(
+                        fontSize: VboxTypography.s15,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.white,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -241,6 +264,8 @@ class _FallbackSliceSourcePageState extends State<FallbackSliceSourcePage> {
     required TextEditingController controller,
     required String hint,
     bool url = false,
+    bool autofocus = false,
+    ValueChanged<String>? onSubmitted,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -261,6 +286,8 @@ class _FallbackSliceSourcePageState extends State<FallbackSliceSourcePage> {
           keyboardType: url ? TextInputType.url : TextInputType.text,
           textInputAction: url ? TextInputAction.done : TextInputAction.next,
           hintText: hint,
+          autofocus: autofocus,
+          onSubmitted: onSubmitted,
           style: TextStyle(
             fontSize: url ? VboxTypography.s12 : VboxTypography.s13,
           ),
