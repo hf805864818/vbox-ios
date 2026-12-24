@@ -22,6 +22,7 @@ import '../../../data/datasources/remote/emby_config_client.dart';
 import '../../theme/tokens/colors.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 
 /// Emby 媒体服务器配置卡片（对齐 iOS `embyAccountCard`）。
 class EmbyAccountCard extends StatefulWidget {
@@ -483,10 +484,11 @@ class _EmbyAccountCardState extends State<EmbyAccountCard> {
     bool obscure = false,
     TextInputType? keyboardType,
   }) {
-    return TextField(
+    return RemoteTextField(
       controller: controller,
       obscureText: obscure,
       keyboardType: keyboardType,
+      hintText: hint,
       inputFormatters: keyboardType == null
           ? null
           : <TextInputFormatter>[FilteringTextInputFormatter.singleLineFormatter],
