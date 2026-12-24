@@ -12,6 +12,15 @@ struct ShortDramaDetailView: View {
     @State private var showDownloadSheet = false
     @State private var showDownloadTip = false
     @State private var downloadTipText = ""
+    // 「猜你喜欢」推荐状态：候选池（已按同类型打分排序）+ 当前展示批（6 条）
+    @State private var recommendPool: [VodItem] = []
+    @State private var recommendItems: [VodItem] = []
+    @State private var recommendLoading = false
+    @State private var recommendLoaded = false
+    /// 已展示过的推荐 id（换一批时避开，尽可能给新条目）
+    @State private var recommendShownIds: Set<String> = []
+    /// 点击推荐条目后弹出的新详情
+    @State private var recommendSelectedDrama: VodItem?
 
     var body: some View {
         NavigationStack {
@@ -21,6 +30,7 @@ struct ShortDramaDetailView: View {
                     synopsisSection
                     episodesSection
                     actionButtonsSection
+                    recommendSection
                 }
                 .padding(.bottom, 40)
             }
@@ -60,6 +70,10 @@ struct ShortDramaDetailView: View {
             }
             .onAppear {
                 loadDetail()
+                loadRecommendIfNeeded()
+            }
+            .sheet(item: $recommendSelectedDrama) { item in
+                ShortDramaDetailView(drama: item)
             }
         }
     }
@@ -461,6 +475,197 @@ struct ShortDramaDetailView: View {
             }
             return nil
         }
+    }
+
+    // MARK: - 猜你喜欢（同类型短剧推荐）
+
+    /// 当前短剧所属短剧源（优先 engineKey 命中；无源 nil）。
+    private var currentDramaSource: ShortDramaSource? {
+        let sources = orderedDramaSources()
+        return sources.first
+    }
+
+    /// 按 engineKey 重排短剧源（同 loadDetail 口径）。
+    private func orderedDramaSources() -> [ShortDramaSource] {
+        let engineKey = drama.engineKey
+        let all = dramaService.shortDramaSources
+        let matched = all.filter { $0.engineKey == engineKey }
+        let others = all.filter { $0.engineKey != engineKey }
+        return matched + others
+    }
+
+    /// 当前短剧条目（详情优先，字段最全）。
+    private var currentVod: VodItem {
+        detailItem ?? drama
+    }
+
+    /// 当前短剧类型名（详情 > 列表 > 源分类名兜底）。
+    private var currentTypeName: String? {
+        ShortDramaRecommend.currentType(
+            detail: detailItem,
+            drama: drama,
+            sourceCategoryName: currentDramaSource?.categoryName
+        )
+    }
+
+    @ViewBuilder
+    private var recommendSection: some View {
+        if recommendLoading || !recommendItems.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(accentColor)
+                        .frame(width: 4, height: 16)
+                    Text("猜你喜欢")
+                        .font(.system(size: 15, weight: .semibold))
+                    Spacer()
+                    if !recommendItems.isEmpty {
+                        Button(action: { shuffleRecommend() }) {
+                            HStack(spacing: 2) {
+                                Text("换一批")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.secondary)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16)
+
+                if recommendItems.isEmpty {
+                    // 加载中骨架占位（3 列 × 2 行）
+                    LazyVGrid(columns: recommendColumns, spacing: 16) {
+                        ForEach(0..<ShortDramaRecommend.batchSize, id: \.self) { _ in
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(Color.gray.opacity(0.12))
+                                .aspectRatio(2.0 / 3.0, contentMode: .fit)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                } else {
+                    LazyVGrid(columns: recommendColumns, spacing: 16) {
+                        ForEach(recommendItems, id: \.id) { item in
+                            Button(action: { recommendSelectedDrama = item }) {
+                                DramaCardView(drama: item, fallDelay: 0)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    private var recommendColumns: [GridItem] {
+        [
+            GridItem(.flexible(), spacing: 12),
+            GridItem(.flexible(), spacing: 12),
+            GridItem(.flexible(), spacing: 12)
+        ]
+    }
+
+    /// 首次加载推荐（onAppear 调用；无短剧源 / 已加载过则跳过）。
+    private func loadRecommendIfNeeded() {
+        guard !recommendLoaded else { return }
+        recommendLoaded = true
+        guard let cur = currentDramaSource else { return }
+        recommendLoading = true
+        let typeName = currentTypeName ?? cur.categoryName
+        Task {
+            var raw: [VodItem] = []
+            // 主源：同源同分类 1 页
+            raw.append(contentsOf: await dramaService.fetchDramasForRecommend(source: cur, page: 1))
+            // 跨源：其余短剧源（最多 2 个不同站点）各拉 1 页补齐候选池
+            var seenSites: Set<String> = [cur.api]
+            var others = 0
+            for s in orderedDramaSources() {
+                if others >= 2 { break }
+                if s.id == cur.id { continue }
+                if seenSites.contains(s.api) { continue }
+                seenSites.insert(s.api)
+                others += 1
+                raw.append(contentsOf: await dramaService.fetchDramasForRecommend(source: s, page: 1))
+            }
+            // 候选无类型名 → 回填来源分类名（保证同类/跨源匹配有依据）
+            let typed = raw.map { v -> VodItem in
+                var x = v
+                if (x.vodTypeName ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
+                    x.vodTypeName = typeName
+                }
+                return x
+            }
+            let ranked = ShortDramaRecommend.rank(
+                current: currentVod,
+                candidates: typed,
+                currentType: typeName
+            )
+            let picked = ShortDramaRecommend.pick(ranked: ranked, count: ShortDramaRecommend.batchSize)
+            await MainActor.run {
+                recommendPool = ranked
+                recommendItems = picked
+                recommendShownIds = Set(picked.map { $0.vodId })
+                recommendLoading = false
+            }
+        }
+    }
+
+    /// 「换一批」：随机刷新 —— 排除已展示的条目随机抽下一批；池不足时跨源补拉。
+    private func shuffleRecommend() {
+        guard !recommendLoading else { return }
+        let pool = recommendPool
+        if pool.isEmpty {
+            loadRecommendIfNeeded()
+            return
+        }
+        let picked = ShortDramaRecommend.pick(
+            ranked: pool,
+            count: ShortDramaRecommend.batchSize,
+            excludeIds: recommendShownIds
+        )
+        let freshCount = pool.filter { !recommendShownIds.contains($0.vodId) }.count
+        if freshCount < ShortDramaRecommend.batchSize, let cur = currentDramaSource {
+            recommendLoading = true
+            let typeName = currentTypeName ?? cur.categoryName
+            let others = orderedDramaSources().filter { $0.id != cur.id }.shuffled().prefix(2)
+            Task {
+                var merged = pool
+                let existing = Set(merged.map { $0.vodId })
+                for s in others {
+                    let more = await dramaService.fetchDramasForRecommend(source: s, page: 1)
+                    for v in more where !existing.contains(v.vodId) {
+                        var x = v
+                        if (x.vodTypeName ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
+                            x.vodTypeName = typeName
+                        }
+                        merged.append(x)
+                    }
+                }
+                let ranked = ShortDramaRecommend.rank(
+                    current: currentVod,
+                    candidates: merged,
+                    currentType: typeName
+                )
+                let next = ShortDramaRecommend.pick(
+                    ranked: ranked,
+                    count: ShortDramaRecommend.batchSize,
+                    excludeIds: recommendShownIds
+                )
+                await MainActor.run {
+                    recommendPool = ranked
+                    recommendItems = next
+                    recommendShownIds.formUnion(next.map { $0.vodId })
+                    recommendLoading = false
+                }
+            }
+            return
+        }
+        recommendItems = picked
+        recommendShownIds.formUnion(picked.map { $0.vodId })
     }
 
     private var accentColor: Color {
