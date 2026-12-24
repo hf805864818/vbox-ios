@@ -16,6 +16,7 @@ import '../../../theme/tokens/colors.dart';
 import '../../../theme/tokens/radii.dart';
 import '../../../theme/tokens/spacing.dart';
 import '../../../theme/tokens/typography.dart';
+import '../../input/input.dart';
 import 'player_panel_container.dart';
 
 /// 字幕设置面板（含壳）。
@@ -56,13 +57,15 @@ class SubtitleSettingsPanel extends StatelessWidget {
     return PlayerPanelContainer(
       title: '字幕设置',
       onClose: onClose,
-      child: Column(
+      child: RemoteScrollable(
+        axis: Axis.vertical,
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           _buildStatus(),
           const SizedBox(height: VboxSpacing.md),
-          _buildLoadButton(),
+          _buildLoadButton(context),
           const SizedBox(height: VboxSpacing.sm),
           const Text(
             '支持 SRT / VTT / ASS / SSA 格式',
@@ -73,15 +76,16 @@ class SubtitleSettingsPanel extends StatelessWidget {
           ),
           if (_hasSubtitle) ...<Widget>[
             const Divider(height: VboxSpacing.xl, color: Colors.white12),
-            _buildVisibleSwitch(),
+            _buildVisibleSwitch(context),
             const SizedBox(height: VboxSpacing.sm),
-            _buildFontSize(),
+            _buildFontSize(context),
             const SizedBox(height: VboxSpacing.md),
-            _buildColors(),
+            _buildColors(context),
             const SizedBox(height: VboxSpacing.lg),
-            _buildClearButton(),
+            _buildClearButton(context),
           ],
         ],
+        ),
       ),
     );
   }
@@ -122,10 +126,13 @@ class SubtitleSettingsPanel extends StatelessWidget {
     );
   }
 
-  Widget _buildLoadButton() {
+  Widget _buildLoadButton(BuildContext context) {
     return SizedBox(
       width: double.infinity,
-      child: FilledButton.icon(
+      child: maybePanelFocusRing(
+        context,
+        FilledButton.icon(
+        autofocus: onLoadFile != null,
         onPressed: onLoadFile,
         style: FilledButton.styleFrom(
           backgroundColor: VboxColors.selected,
@@ -143,11 +150,13 @@ class SubtitleSettingsPanel extends StatelessWidget {
             fontWeight: FontWeight.w500,
           ),
         ),
+        ),
+        radius: VboxRadii.r10,
       ),
     );
   }
 
-  Widget _buildVisibleSwitch() {
+  Widget _buildVisibleSwitch(BuildContext context) {
     return Row(
       children: <Widget>[
         const Expanded(
@@ -168,7 +177,7 @@ class SubtitleSettingsPanel extends StatelessWidget {
     );
   }
 
-  Widget _buildFontSize() {
+  Widget _buildFontSize(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -191,7 +200,9 @@ class SubtitleSettingsPanel extends StatelessWidget {
             ),
           ],
         ),
-        Slider(
+        maybePanelFocusRing(
+          context,
+          Slider(
           value: style.fontSize.clamp(
             kSubtitleMinFontSize,
             kSubtitleMaxFontSize,
@@ -203,12 +214,13 @@ class SubtitleSettingsPanel extends StatelessWidget {
           onChanged: onStyleChanged == null
               ? null
               : (double v) => onStyleChanged!(style.copyWith(fontSize: v)),
+          ),
         ),
       ],
     );
   }
 
-  Widget _buildColors() {
+  Widget _buildColors(BuildContext context) {
     return Row(
       children: <Widget>[
         const Text(
@@ -231,10 +243,12 @@ class SubtitleSettingsPanel extends StatelessWidget {
     );
   }
 
-  Widget _buildClearButton() {
+  Widget _buildClearButton(BuildContext context) {
     return SizedBox(
       width: double.infinity,
-      child: TextButton.icon(
+      child: maybePanelFocusRing(
+        context,
+        TextButton.icon(
         onPressed: onClear,
         style: TextButton.styleFrom(
           foregroundColor: Colors.redAccent,
@@ -247,6 +261,7 @@ class SubtitleSettingsPanel extends StatelessWidget {
             fontSize: VboxTypography.s14,
             fontWeight: FontWeight.w500,
           ),
+        ),
         ),
       ),
     );
@@ -267,7 +282,7 @@ class _ColorDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    final Widget dot = InkWell(
       onTap: onTap,
       customBorder: const CircleBorder(),
       child: Container(
@@ -283,5 +298,6 @@ class _ColorDot extends StatelessWidget {
         ),
       ),
     );
+    return maybePanelFocusRing(context, dot, radius: VboxRadii.r16);
   }
 }
