@@ -18,6 +18,7 @@ import '../../theme/brand.dart';
 import '../../theme/tokens/colors.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
+import '../input/input.dart';
 import 'vbox.dart';
 
 /// 组件 Story 页（全组件画廊）。
@@ -38,7 +39,9 @@ class VboxStoryView extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('组件 Story · A-04')),
-      body: ListView(
+      body: RemoteScrollable(
+        axis: Axis.vertical,
+        child: ListView(
         padding: const EdgeInsets.all(16),
         children: <Widget>[
           _section('品牌（A-13）', _brand()),
@@ -56,6 +59,7 @@ class VboxStoryView extends StatelessWidget {
           _section('福利分段 + 平台网格（B6）', const _WelfareDemo()),
           _section('浮层 Dialog / Toast', const _OverlayDemo()),
         ],
+        ),
       ),
     );
   }
@@ -91,15 +95,21 @@ class VboxStoryView extends StatelessWidget {
         runSpacing: 8,
         children: <Widget>[
           const VboxButton(label: '主要'),
-          VboxButton(
-            label: '次要',
-            kind: VboxButtonKind.secondary,
-            onPressed: () {},
+          FocusRing(
+            radius: VboxRadii.button,
+            child: VboxButton(
+              label: '次要',
+              kind: VboxButtonKind.secondary,
+              onPressed: () {},
+            ),
           ),
-          VboxButton(
-            label: '危险',
-            kind: VboxButtonKind.danger,
-            onPressed: () {},
+          FocusRing(
+            radius: VboxRadii.button,
+            child: VboxButton(
+              label: '危险',
+              kind: VboxButtonKind.danger,
+              onPressed: () {},
+            ),
           ),
         ],
       );
@@ -126,7 +136,10 @@ class VboxStoryView extends StatelessWidget {
         spacing: 8,
         runSpacing: 8,
         children: <Widget>[
-          VboxChip(label: '电影', onTap: () {}),
+          FocusRing(
+            radius: VboxRadii.chip,
+            child: VboxChip(label: '电影', onTap: () {}),
+          ),
           const VboxChip(label: '剧集'),
           const VboxEpisodeChip(label: '01'),
           const VboxEpisodeChip(label: '02', selected: true),
@@ -150,7 +163,9 @@ class VboxStoryView extends StatelessWidget {
 
   Widget _posters() => SizedBox(
         height: 240,
-        child: ListView(
+        child: RemoteScrollable(
+          axis: Axis.horizontal,
+          child: ListView(
           scrollDirection: Axis.horizontal,
           children: const <Widget>[
             VboxPosterCard(title: '示例剧集', subtitle: '2026 · 全 12 集'),
@@ -161,6 +176,7 @@ class VboxStoryView extends StatelessWidget {
             ),
             VboxPosterCard(title: '占位封面', subtitle: '2024'),
           ],
+          ),
         ),
       );
 }
