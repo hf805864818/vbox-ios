@@ -6,7 +6,12 @@
 /// 原则：**只加反馈层，不改版式**；全部依赖 `UiFormController.modality` 门控。
 library;
 
+export 'focus_affordance.dart';
 export 'focus_ring.dart';
+export 'hardware_input_detector.dart';
+export 'remote_scope.dart';
+export 'remote_scrollable.dart';
+export 'tv_focus_style.dart';
 export 'hover_affordance.dart';
 export 'input_shortcuts.dart';
 export 'ten_foot_scaler.dart';
