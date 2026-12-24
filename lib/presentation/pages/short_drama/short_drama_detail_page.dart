@@ -44,6 +44,9 @@
 ///    列表页扫描时回填（蜘蛛源=站点 key，API/站源=null）。
 library;
 
+import 'dart:async';
+import 'dart:math' show Random;
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -61,7 +64,7 @@ import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
 import '../../widgets/platform_async_image.dart';
 import '../player/player_page.dart';
-import 'short_drama_page.dart' show ShortDramaSource;
+import 'short_drama_page.dart' show ShortDramaSource, ShortDramaCard;
 
 /// 短剧详情专页（对齐 iOS `ShortDramaDetailView`）。
 class ShortDramaDetailPage extends StatefulWidget {
@@ -99,6 +102,21 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
 
   /// 是否正在起播（防重复触发）。
   bool _playing = false;
+
+  /// 「猜你喜欢」推荐（同类型短剧）：排序后的候选池 + 当前展示批（6 条）。
+  List<VodItem> _recommendPool = const <VodItem>[];
+
+  /// 当前展示的一批推荐（最多 6 条；空则整个区块隐藏）。
+  List<VodItem> _recommendItems = const <VodItem>[];
+
+  /// 推荐加载中（区块内骨架占位，不阻断详情其余区块）。
+  bool _recommendLoading = false;
+
+  /// 推荐候选缓存 key（站点 key + 分类 id），避免同页重复请求。
+  final Map<String, List<VodItem>> _recommendCache = <String, List<VodItem>>{};
+
+  /// 推荐随机源（换一批时随机重排）。
+  final Random _rng = Random();
 
   @override
   void initState() {
@@ -140,7 +158,10 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
     //    时恒为 true —— 故正常流程**总会**进入加载分支；本页同口径。
     final bool contentEmpty = _detail?.vod.vodContent?.isEmpty ?? true;
     if (!(_episodes.isEmpty || contentEmpty)) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() => _loading = false);
+        unawaited(_loadRecommend());
+      }
       return;
     }
 
@@ -160,11 +181,192 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
           _selectedIndex = 0;
           _loading = false;
         });
+        unawaited(_loadRecommend());
         return;
       }
     }
     if (!mounted) return;
     setState(() => _loading = false);
+    unawaited(_loadRecommend());
+  }
+
+  // ─────────────── 猜你喜欢（同类型短剧推荐）───────────────
+
+  /// 读取可选的 ContentBrowseUseCases（部分测试宿主未注入 → null → 区块隐藏）。
+  ContentBrowseUseCases? _browseUc() {
+    try {
+      return Provider.of<ContentBrowseUseCases>(context, listen: false);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 当前短剧所属短剧源（按 engineKey 重排后取第一个；无源 null）。
+  ShortDramaSource? get _currentSource {
+    final List<ShortDramaSource> ordered = _orderedSources();
+    return ordered.isEmpty ? null : ordered.first;
+  }
+
+  /// 当前短剧的类型名（详情 > 列表 > 源分类名兜底）。
+  String? get _currentTypeName => ShortDramaRecommend.currentType(
+        _detail?.vod,
+        _drama,
+        _currentSource?.categoryName,
+      );
+
+  /// 当前短剧条目（详情优先，字段最全）。
+  VodItem get _current => _detail?.vod ?? _drama;
+
+  /// 加载「猜你喜欢」候选：同源同分类优先，其余短剧源跨源补齐（每源 1 页）。
+  Future<void> _loadRecommend() async {
+    final ContentBrowseUseCases? browse = _browseUc();
+    final ShortDramaSource? cur = _currentSource;
+    if (browse == null || cur == null) return; // 宿主未注入 / 无短剧源 → 区块隐藏
+    if (mounted) setState(() => _recommendLoading = true);
+    try {
+      final List<VodItem> raw = <VodItem>[];
+      // 主源：同源同分类 1 页（按源+分类缓存）。
+      final String cacheKey = '${cur.siteKey}::${cur.categoryId}';
+      final List<VodItem>? cached = _recommendCache[cacheKey];
+      if (cached != null) {
+        raw.addAll(cached);
+      } else {
+        final List<VodItem> first = await _fetchCategory(browse, cur);
+        if (first.isNotEmpty) {
+          raw.addAll(first);
+          _recommendCache[cacheKey] = first;
+        }
+      }
+      // 跨源：其余短剧源（最多 2 个）各拉 1 页补齐候选池。
+      int others = 0;
+      // 同一站点只保留一个源，避免重复请求同一分类列表。
+      final Set<String> seenSites = <String>{cur.siteKey};
+      for (final ShortDramaSource s in _orderedSources()) {
+        if (others >= 2) break;
+        if (s.id == cur.id) continue;
+        if (!seenSites.add(s.siteKey)) continue;
+        others++;
+        raw.addAll(await _fetchCategory(browse, s));
+      }
+      if (!mounted) return;
+      // 候选无类型名 → 回填类型名（主源用当前类型，跨源用其源分类名）。
+      final String typeName = _currentTypeName ?? cur.categoryName;
+      final List<VodItem> typed = <VodItem>[
+        for (final VodItem v in raw)
+          v.vodTypeName == null || v.vodTypeName!.isEmpty
+              ? v.withVodTypeName(typeName)
+              : v,
+      ];
+      final List<VodItem> ranked = ShortDramaRecommend.rank(
+        current: _current,
+        candidates: typed,
+        currentType: typeName,
+        random: _rng,
+      );
+      if (!mounted) return;
+      setState(() {
+        _recommendPool = ranked;
+        _recommendItems = ShortDramaRecommend.pick(
+          ranked: ranked,
+          count: ShortDramaRecommend.batchSize,
+          random: _rng,
+        );
+        _recommendLoading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _recommendLoading = false);
+    }
+  }
+
+  Future<List<VodItem>> _fetchCategory(
+    ContentBrowseUseCases browse,
+    ShortDramaSource s,
+  ) async {
+    try {
+      final Result<CategoryContentResult> r = await browse
+          .categoryContent(s.siteKey, tid: s.categoryId, page: 1)
+          .timeout(const Duration(seconds: 12));
+      final List<VodItem> list = r.valueOrNull?.list ?? const <VodItem>[];
+      return <VodItem>[
+        for (final VodItem v in list)
+          v.vodTypeName == null || v.vodTypeName!.isEmpty
+              ? v.withVodTypeName(s.categoryName)
+              : v,
+      ];
+    } catch (_) {
+      return const <VodItem>[];
+    }
+  }
+
+  /// 「换一批」：随机刷新数据 —— 排除当前展示批，从候选池随机抽下一批；
+  /// 候选池不足一批时随机挑未拉过的短剧源跨源补拉再抽。
+  Future<void> _shuffleRecommend() async {
+    if (_recommendLoading) return;
+    final ContentBrowseUseCases? browse = _browseUc();
+    List<VodItem> pool = List<VodItem>.of(_recommendPool);
+    if (pool.isEmpty) {
+      await _loadRecommend();
+      return;
+    }
+    final Set<String> shownIds = <String>{
+      for (final VodItem v in _recommendItems) v.vodId,
+    };
+    List<VodItem> picked = ShortDramaRecommend.pick(
+      ranked: pool,
+      count: ShortDramaRecommend.batchSize,
+      excludeIds: shownIds,
+      random: _rng,
+    );
+    // 未展示过的新鲜候选不足一批 → 跨源补拉（随机顺序取前 2 个非当前源）后重排重抽。
+    final int freshCount =
+        pool.where((VodItem e) => !shownIds.contains(e.vodId)).length;
+    if (freshCount < ShortDramaRecommend.batchSize) {
+      if (browse != null) {
+        final ShortDramaSource? cur = _currentSource;
+        final List<ShortDramaSource> others = <ShortDramaSource>[
+          for (final ShortDramaSource s in _orderedSources())
+            if (cur == null || s.id != cur.id) s,
+        ]..shuffle(_rng);
+        for (final ShortDramaSource s in others.take(2)) {
+          final List<VodItem> more = await _fetchCategory(browse, s);
+          if (more.isEmpty) continue;
+          final Set<String> ids = pool.map((VodItem e) => e.vodId).toSet();
+          final List<VodItem> extra = <VodItem>[
+            for (final VodItem v in more)
+              if (!ids.contains(v.vodId)) v,
+          ];
+          if (extra.isEmpty) continue;
+          pool = ShortDramaRecommend.rank(
+            current: _current,
+            candidates: <VodItem>[...pool, ...extra],
+            currentType: _currentTypeName,
+            random: _rng,
+          );
+          break;
+        }
+      }
+      picked = ShortDramaRecommend.pick(
+        ranked: pool,
+        count: ShortDramaRecommend.batchSize,
+        excludeIds: shownIds,
+        random: _rng,
+      );
+    }
+    if (!mounted) return;
+    setState(() {
+      _recommendPool = pool;
+      _recommendItems = picked;
+    });
+  }
+
+  /// 打开推荐短剧的详情（同列表页入口：push 新详情页，带同一短剧源列表）。
+  void _openRecommendDetail(VodItem item) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) =>
+            ShortDramaDetailPage(drama: item, sources: widget.sources),
+      ),
+    );
   }
 
   /// 按 `engineKey` 重排源列表（对齐 iOS L267-273）：
@@ -333,6 +535,7 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
       else if (!_loading)
         _buildEmptyEpisodes(scheme),
       if (_episodes.isNotEmpty) _buildActions(accent),
+      if (_recommendItems.isNotEmpty || _recommendLoading) _buildRecommend(scheme),
     ];
 
     return Scaffold(
@@ -592,6 +795,162 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
           color: scheme.onSurfaceVariant,
         ),
       ),
+    );
+  }
+
+  /// 「猜你喜欢」区块：标题行 + 3 列 × 2 行短剧海报网格（复用列表页 ShortDramaCard）。
+  Widget _buildRecommend(ColorScheme scheme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: VboxSpacing.lg),
+          child: Row(
+            children: <Widget>[
+              Container(
+                width: 4,
+                height: VboxTypography.s16,
+                decoration: BoxDecoration(
+                  color: scheme.primary,
+                  borderRadius: BorderRadius.circular(VboxRadii.r4),
+                ),
+              ),
+              const SizedBox(width: VboxSpacing.sm),
+              Text(
+                '猜你喜欢',
+                style: TextStyle(
+                  fontSize: VboxTypography.s15,
+                  fontWeight: FontWeight.w600,
+                  color: scheme.onSurface,
+                ),
+              ),
+              const Spacer(),
+              if (_recommendItems.isNotEmpty)
+                InkWell(
+                  borderRadius: BorderRadius.circular(VboxRadii.r4),
+                  onTap: _shuffleRecommend,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: VboxSpacing.xs,
+                      vertical: VboxSpacing.xs,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text(
+                          '换一批',
+                          style: TextStyle(
+                            fontSize: VboxTypography.s12,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right,
+                          size: VboxTypography.s14,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: VboxSpacing.sm),
+        _recommendItems.isEmpty
+            ? _buildRecommendSkeleton(scheme)
+            : _buildRecommendGrid(),
+      ],
+    );
+  }
+
+  /// 3 列短剧海报网格（最多 2 行 6 条）；卡片复用列表页 ShortDramaCard。
+  ///
+  /// 单元格高度按可用宽度动态计算（与列表页口径一致：宽 × 1.5 + 44），
+  /// 保证 2:3 封面在任何屏宽下都不变形。
+  Widget _buildRecommendGrid() {
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        const double padH = VboxSpacing.lg;
+        const double colGap = VboxSpacing.md;
+        final double avail = constraints.maxWidth - padH * 2;
+        final double cellW = (avail - colGap * 2) / 3;
+        final double cellH = cellW * 1.5 + 44;
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: padH),
+          child: GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.zero,
+            itemCount: _recommendItems.length,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3,
+              mainAxisSpacing: VboxSpacing.lg,
+              crossAxisSpacing: colGap,
+              mainAxisExtent: cellH,
+            ),
+            itemBuilder: (BuildContext context, int index) {
+              final VodItem vod = _recommendItems[index];
+              return ShortDramaCard(
+                vod: vod,
+                onTap: () => _openRecommendDetail(vod),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  /// 推荐加载中骨架占位（与真实网格同尺寸，避免区块高度跳变）。
+  Widget _buildRecommendSkeleton(ColorScheme scheme) {
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        const double padH = VboxSpacing.lg;
+        const double colGap = VboxSpacing.md;
+        final double avail = constraints.maxWidth - padH * 2;
+        final double cellW = (avail - colGap * 2) / 3;
+        final double cellH = cellW * 1.5 + 44;
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: padH),
+          child: GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.zero,
+            itemCount: ShortDramaRecommend.batchSize,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3,
+              mainAxisSpacing: VboxSpacing.lg,
+              crossAxisSpacing: colGap,
+              mainAxisExtent: cellH,
+            ),
+            itemBuilder: (BuildContext context, int index) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Expanded(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(VboxRadii.r8),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: VboxSpacing.xs),
+                  Container(
+                    width: 80,
+                    height: 12,
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(VboxRadii.r4),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+      },
     );
   }
 
