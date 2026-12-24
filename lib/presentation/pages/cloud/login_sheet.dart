@@ -32,6 +32,7 @@ import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
 import '../../widgets/vbox/vbox.dart';
+import '../../widgets/input/input.dart';
 import 'aliyun_oplist_login_sheet.dart';
 import 'cloud_drive_widgets.dart';
 import 'login_controller.dart';
@@ -2229,6 +2230,9 @@ class LoginTextField extends StatelessWidget {
     this.keyboardType,
     this.obscureText = false,
     this.maxLines = 1,
+    this.focusNode,
+    this.autofocus = false,
+    this.onSubmitted,
   });
 
   /// 文本控制器。
@@ -2246,16 +2250,28 @@ class LoginTextField extends StatelessWidget {
   /// 最大行数（网页兜底粘贴 Cookie / Token 用多行）。
   final int maxLines;
 
+  /// 外部焦点节点（遥控聚焦用；缺省内建）。
+  final FocusNode? focusNode;
+
+  /// 是否自动聚焦。
+  final bool autofocus;
+
+  /// 提交回调（Enter / 动作键 / 搜索键）。
+  final ValueChanged<String>? onSubmitted;
+
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return TextField(
+    return RemoteTextField(
       controller: controller,
+      focusNode: focusNode,
+      autofocus: autofocus,
       keyboardType: keyboardType,
       obscureText: obscureText,
       maxLines: maxLines,
       autocorrect: false,
       enableSuggestions: false,
+      onSubmitted: onSubmitted,
       style: TextStyle(
         fontSize: VboxTypography.s14,
         color: scheme.onSurface,
