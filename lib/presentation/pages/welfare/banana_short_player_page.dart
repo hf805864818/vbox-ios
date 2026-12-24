@@ -59,6 +59,7 @@ import '../../../platform/player/player_controller.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/platform_async_image.dart';
 import '../../widgets/player/video_surface.dart';
 
@@ -383,14 +384,18 @@ class _BananaShortPlayerPageState extends State<BananaShortPlayerPage> {
         children: <Widget>[
           // 视频 / 封面层（竖向 PageView 切换）。
           if (_videos.isNotEmpty)
-            PageView.builder(
-              controller: _pageController,
-              scrollDirection: Axis.vertical,
-              physics: const PageScrollPhysics(),
-              onPageChanged: _switchTo,
-              itemCount: _videos.length,
-              itemBuilder: (BuildContext context, int index) =>
-                  _buildPage(_videos[index], index),
+            RemoteScrollable(
+              axis: Axis.vertical,
+              pageController: _pageController,
+              child: PageView.builder(
+                controller: _pageController,
+                scrollDirection: Axis.vertical,
+                physics: const PageScrollPhysics(),
+                onPageChanged: _switchTo,
+                itemCount: _videos.length,
+                itemBuilder: (BuildContext context, int index) =>
+                    _buildPage(_videos[index], index),
+              ),
             ),
           // 初始加载中（对齐 iOS `initialLoading` → 「准备中...」）。
           if (_initialLoading) _initialLoadingView(),
@@ -404,9 +409,10 @@ class _BananaShortPlayerPageState extends State<BananaShortPlayerPage> {
                   left: VboxSpacing.lg,
                   top: VboxSpacing.sm + 2,
                 ),
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
+                child: FocusableTap(
                   onTap: _onBack,
+                  borderRadius: BorderRadius.circular(VboxRadii.capsule),
+                  semanticLabel: '返回',
                   child: const Padding(
                     padding: EdgeInsets.all(10),
                     child: Icon(
@@ -506,9 +512,10 @@ class _BananaShortPlayerPageState extends State<BananaShortPlayerPage> {
             ),
           ),
           const SizedBox(height: VboxSpacing.md),
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
+          FocusableTap(
             onTap: _retry,
+            borderRadius: BorderRadius.circular(VboxRadii.r14),
+            semanticLabel: '重试',
             child: Container(
               padding: const EdgeInsets.symmetric(
                 horizontal: VboxSpacing.lg,
@@ -708,9 +715,10 @@ class _BananaShortPlayerPageState extends State<BananaShortPlayerPage> {
 
   Widget _speedButton(double speed) {
     final bool selected = _rate == speed;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return FocusableTap(
       onTap: () => _setRate(speed),
+      borderRadius: BorderRadius.circular(VboxRadii.r6),
+      semanticLabel: '倍速 ${speed.toStringAsFixed(2)}x',
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 3),
         child: Text(
