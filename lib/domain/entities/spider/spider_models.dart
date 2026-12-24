@@ -217,7 +217,7 @@ class VodItem {
 
   /// 复制并回填 [vodTypeName]（列表接口未给类型时由调用方补写）。
   VodItem withVodTypeName(String? typeName) {
-    final String? v = (typeName ?? '').trim();
+    final String v = (typeName ?? '').trim();
     if (v.isEmpty) return this;
     return VodItem(
       vodId: vodId,
