@@ -22,6 +22,7 @@ import '../../theme/tokens/colors.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../ui_mode/ui_mode.dart';
+import '../input/input.dart' show RemoteScrollable;
 import 'danmaku/danmaku_settings_panel.dart';
 import 'panels/player_panels.dart';
 import 'player_bottom_bar.dart';
@@ -195,7 +196,9 @@ class _LockButton extends StatelessWidget {
       child: Center(
         child: Padding(
           padding: const EdgeInsets.only(left: VboxSpacing.xs),
-          child: Material(
+          child: _wrapFocusRing(
+            context,
+            Material(
             color: Colors.transparent,
             child: InkWell(
               onTap: onTap,
@@ -213,11 +216,16 @@ class _LockButton extends StatelessWidget {
               ),
             ),
           ),
+          ),
         ),
       ),
     );
   }
 }
+
+/// 遥控焦点环包装（宿主未注入 UiFormController 时原样返回；不新增焦点停靠点）。
+Widget _wrapFocusRing(BuildContext context, Widget child) =>
+    maybePanelFocusRing(context, child, radius: VboxRadii.r20);
 
 /// 底部控制区（进度条 + 底栏；对齐 iOS：无渐变遮罩，直接叠于画面）。
 class _BottomControls extends StatelessWidget {
@@ -450,9 +458,12 @@ class _PanelHost extends StatelessWidget {
         title: '弹幕设置',
         onClose: close,
         child: SingleChildScrollView(
-          child: DanmakuSettingsPanelBody(
+          child: RemoteScrollable(
+            axis: Axis.vertical,
+            child: DanmakuSettingsPanelBody(
             settings: s,
             onChanged: onDanmakuSettingsChanged ?? (_) {},
+            ),
           ),
         ),
       );
@@ -548,6 +559,7 @@ class DanmakuSettingsPanelBody extends StatelessWidget {
       children: <Widget>[
         SwitchListTile(
           dense: true,
+          autofocus: true,
           title: const Text(
             '弹幕开关',
             style: TextStyle(fontSize: 14, color: Colors.white),
@@ -556,13 +568,14 @@ class DanmakuSettingsPanelBody extends StatelessWidget {
           activeThumbColor: Colors.white,
           onChanged: (bool v) => onChanged(settings.copyWith(enabled: v)),
         ),
-        if (settings.enabled) ..._sliders(),
+        if (settings.enabled) ..._sliders(context),
       ],
     );
   }
 
-  List<Widget> _sliders() => <Widget>[
+  List<Widget> _sliders(BuildContext context) => <Widget>[
         _slider(
+          context,
           label: '不透明度 ${(settings.opacity * 100).round()}%',
           value: settings.opacity,
           min: 0.1,
@@ -571,6 +584,7 @@ class DanmakuSettingsPanelBody extends StatelessWidget {
           onChanged: (double v) => onChanged(settings.copyWith(opacity: v)),
         ),
         _slider(
+          context,
           label: '字号 ${settings.fontSize.round()}px',
           value: settings.fontSize,
           min: 10,
@@ -579,6 +593,7 @@ class DanmakuSettingsPanelBody extends StatelessWidget {
           onChanged: (double v) => onChanged(settings.copyWith(fontSize: v)),
         ),
         _slider(
+          context,
           label: '显示区域 ${(settings.area * 100).round()}%',
           value: settings.area,
           min: 0.25,
@@ -653,6 +668,7 @@ class DanmakuSettingsPanelBody extends StatelessWidget {
       ];
 
   Widget _slider({
+    required BuildContext context,
     required String label,
     required double value,
     required double min,
@@ -666,12 +682,15 @@ class DanmakuSettingsPanelBody extends StatelessWidget {
           label,
           style: const TextStyle(fontSize: 13, color: Colors.white70),
         ),
-        subtitle: Slider(
-          value: value.clamp(min, max),
-          min: min,
-          max: max,
-          divisions: divisions,
-          onChanged: onChanged,
+        subtitle: maybePanelFocusRing(
+          context,
+          Slider(
+            value: value.clamp(min, max),
+            min: min,
+            max: max,
+            divisions: divisions,
+            onChanged: onChanged,
+          ),
         ),
       );
 }
