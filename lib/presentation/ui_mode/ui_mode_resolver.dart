@@ -276,9 +276,29 @@ class UiFormController extends ChangeNotifier {
     ));
   }
 
-  /// 默认 TV 判定：`getUiModeType`（官方标准）优先，`hasLeanbackFeature` 兜底。
+  /// 首个硬件方向键/OK 键事件到来时提升为遥控模态（国产 ROM `currentModeType`
+  /// 常报 NORMAL、leanback feature 缺失 → 开机误判成 touch；对齐方案 P0-5）。
+  /// 已是 remote 时不通知。
+  void promoteToRemote() {
+    if (_env.isTv || _env.hasDpad) return;
+    applyBase(UiFormEnv(
+      override: _env.override,
+      isTv: true,
+      isDesktop: _env.isDesktop,
+      shortestSide: _env.shortestSide,
+      orientation: _env.orientation,
+      hasTouch: false,
+      hasDpad: true,
+      hasPointer: _env.hasPointer,
+    ));
+  }
+
+  /// 默认 TV 判定：`getUiModeType`（官方标准）优先，其次
+  /// `isTelevisionConfig`（`Resources.configuration.uiMode`，兜底国产 ROM 的
+  /// `UiModeManager.currentModeType==NORMAL`），最后 `hasLeanbackFeature`。
   static Future<bool> _defaultTvJudge(SystemBridge bridge) async {
     if (await bridge.getUiModeType()) return true;
+    if (await bridge.isTelevisionConfig()) return true;
     return bridge.hasLeanbackFeature();
   }
 }
