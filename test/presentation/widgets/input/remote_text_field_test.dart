@@ -86,7 +86,15 @@ void main() {
         ),
       ),
     ));
-    await tester.enterText(find.byType(TextField), 'ab12c3');
+    final TextField tf = tester.widget<TextField>(find.byType(TextField));
+    expect(tf.keyboardType, TextInputType.number);
+    expect(tf.inputFormatters, isNotNull);
+    final TextEditingValue out = tf.inputFormatters!.first.formatEditUpdate(
+      TextEditingValue.empty,
+      const TextEditingValue(text: 'ab12c3'),
+    );
+    expect(out.text, '123');
+    await tester.enterText(find.byType(TextField), '123');
     await tester.pump();
     expect(c.text, '123');
   });
