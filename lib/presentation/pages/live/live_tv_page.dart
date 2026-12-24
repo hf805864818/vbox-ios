@@ -294,12 +294,9 @@ class _LiveTVPageState extends State<LiveTVPage> {
         childAspectRatio: 16 / 11,
       ),
       itemCount: channels.length,
-      itemBuilder: (BuildContext context, int index) => GestureDetector(
-        onLongPress: () => _openEpg(channels[index]),
-        child: _ChannelCard(
-          channel: channels[index],
-          onTap: () => _openChannel(channels[index]),
-        ),
+      itemBuilder: (BuildContext context, int index) => _ChannelCard(
+        channel: channels[index],
+        onTap: () => _openChannel(channels[index]),
       ),
     );
   }
