@@ -12,6 +12,7 @@ import '../../theme/tokens/colors.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import 'cloud_drive_auth_controller.dart';
 
 /// 网盘列表图标（对齐 iOS `CloudDriveSortView.icon(for:)`，配色统一走
@@ -692,8 +693,9 @@ class _ManualTokenFallbackCardState extends State<ManualTokenFallbackCard> {
             ),
           ),
           const SizedBox(height: VboxSpacing.sm),
-          TextField(
+          RemoteTextField(
             controller: _name,
+            hintText: '备注名称',
             onChanged: (String _) => setState(() {}),
             decoration: const InputDecoration(
               hintText: '备注名称',
@@ -706,10 +708,13 @@ class _ManualTokenFallbackCardState extends State<ManualTokenFallbackCard> {
             ),
           ),
           const SizedBox(height: VboxSpacing.sm),
-          TextField(
+          RemoteTextField(
             controller: _value,
             autocorrect: false,
             enableSuggestions: false,
+            keyboardType: TextInputType.url,
+            textInputAction: TextInputAction.done,
+            hintText: _selected.tokenLabel,
             onChanged: (String _) => setState(() {}),
             decoration: InputDecoration(
               hintText: _selected.tokenLabel,
