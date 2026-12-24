@@ -19,6 +19,7 @@ import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
 import '../../widgets/vbox/vbox.dart';
+import '../../widgets/input/input.dart';
 
 /// 弹出 Bug 反馈弹窗（对齐 iOS `feedbackSheet` 的 `.medium` 高度语义）。
 ///
@@ -73,14 +74,15 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
     final ColorScheme scheme = Theme.of(context).colorScheme;
 
     return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(
-          VboxSpacing.xxl,
-          VboxSpacing.sm,
-          VboxSpacing.xxl,
-          VboxSpacing.xl,
-        ),
-        child: Column(
+      child: RemoteScrollable(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(
+            VboxSpacing.xxl,
+            VboxSpacing.sm,
+            VboxSpacing.xxl,
+            VboxSpacing.xl,
+          ),
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
@@ -91,6 +93,7 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
             else
               _form(service, scheme),
           ],
+          ),
         ),
       ),
     );
@@ -179,7 +182,7 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
           ),
         ),
         const SizedBox(height: VboxSpacing.compact),
-        TextField(
+        RemoteTextField(
           controller: _body,
           minLines: 5,
           maxLines: 8,
@@ -213,7 +216,7 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
     required BorderRadius radius,
     required ColorScheme scheme,
   }) {
-    return TextField(
+    return RemoteTextField(
       controller: controller,
       style: TextStyle(fontSize: VboxTypography.s15, color: scheme.onSurface),
       decoration: _decoration(hint: hint, radius: radius, scheme: scheme),
@@ -257,7 +260,9 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
           color: background,
           borderRadius: VboxRadii.card,
           clipBehavior: Clip.antiAlias,
-          child: InkWell(
+          child: FocusRing(
+            radius: VboxRadii.card,
+            child: InkWell(
             onTap: disabled ? null : _submit,
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: VboxSpacing.md),
@@ -285,6 +290,7 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
                   ),
                 ],
               ),
+            ),
             ),
           ),
         );
