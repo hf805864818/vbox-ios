@@ -9,12 +9,15 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../../domain/entities/player/player.dart';
 import '../../theme/tokens/colors.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../ui_mode/ui_mode.dart';
+import '../input/input.dart';
 import 'player_controls_controller.dart';
 
 /// 播放器底部控制栏。
@@ -198,7 +201,8 @@ class _DanmakuInputPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    // 遥控焦点环：宿主未注入 UiFormController（单测 / 独立预览）时保持原样。
+    final Widget pill = InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(VboxRadii.r20),
       child: Container(
@@ -219,6 +223,23 @@ class _DanmakuInputPill extends StatelessWidget {
         ),
       ),
     );
+    if (!_hasUiForm(context)) return pill;
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r20),
+      strokeWidth: TvFocusStyle.strokeSmall,
+      scaleOnFocus: 1.0,
+      child: pill,
+    );
+  }
+}
+
+/// 宿主是否注入了 [UiFormController]（FocusRing 依赖它；单测无 Provider 时跳过包环）。
+bool _hasUiForm(BuildContext context) {
+  try {
+    Provider.of<UiFormController>(context, listen: false);
+    return true;
+  } catch (_) {
+    return false;
   }
 }
 
@@ -346,7 +367,7 @@ class _BarButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
+    final Widget button = Tooltip(
       message: tooltip ?? '',
       child: InkWell(
         onTap: onTap,
@@ -357,6 +378,14 @@ class _BarButton extends StatelessWidget {
           child: Center(child: child),
         ),
       ),
+    );
+    // 遥控焦点环：宿主未注入 UiFormController（单测 / 独立预览）时保持原样。
+    if (!_hasUiForm(context)) return button;
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      strokeWidth: TvFocusStyle.strokeSmall,
+      scaleOnFocus: 1.0,
+      child: button,
     );
   }
 }
