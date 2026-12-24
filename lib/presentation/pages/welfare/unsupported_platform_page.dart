@@ -18,6 +18,7 @@ import '../../theme/tokens/colors.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 
 /// 未支持平台页（`unknown` / `fuli_base` 未注册服务）。
 class UnsupportedPlatformPage extends StatelessWidget {
@@ -50,8 +51,9 @@ class UnsupportedPlatformPage extends StatelessWidget {
         title: Text(platform.name),
         centerTitle: true,
       ),
-      body: SingleChildScrollView(
-        child: Column(
+      body: RemoteScrollable(
+        child: SingleChildScrollView(
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             const SizedBox(height: VboxSpacing.xxxl),
@@ -150,6 +152,7 @@ class UnsupportedPlatformPage extends StatelessWidget {
             ),
             const SizedBox(height: VboxSpacing.xxxl),
           ],
+          ),
         ),
       ),
     );
