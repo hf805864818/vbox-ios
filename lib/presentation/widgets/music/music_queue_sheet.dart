@@ -17,6 +17,7 @@ import '../../../platform/player/music_player.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../input/input.dart';
 import '../platform_async_image.dart';
 
 /// 播放队列弹层。
@@ -44,13 +45,15 @@ class MusicQueueSheet extends StatelessWidget {
               _header(context, scheme, items.length),
               const Divider(height: 1),
               Flexible(
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.symmetric(vertical: VboxSpacing.xs),
-                  itemCount: items.length,
-                  itemBuilder: (BuildContext context, int index) {
-                    return _row(context, scheme, player, items[index], index);
-                  },
+                child: RemoteScrollable(
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.symmetric(vertical: VboxSpacing.xs),
+                    itemCount: items.length,
+                    itemBuilder: (BuildContext context, int index) {
+                      return _row(context, scheme, player, items[index], index);
+                    },
+                  ),
                 ),
               ),
             ],
@@ -70,10 +73,15 @@ class MusicQueueSheet extends StatelessWidget {
       ),
       child: Row(
         children: <Widget>[
-          IconButton(
-            key: const ValueKey<String>('music_queue_close'),
-            onPressed: () => Navigator.of(context).maybePop(),
-            icon: const Icon(Icons.close, size: 18),
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r20),
+            strokeWidth: TvFocusStyle.strokeSmall,
+            scaleOnFocus: 1.0,
+            child: IconButton(
+              key: const ValueKey<String>('music_queue_close'),
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const Icon(Icons.close, size: 18),
+            ),
           ),
           const Spacer(),
           Text(
@@ -99,10 +107,15 @@ class MusicQueueSheet extends StatelessWidget {
     int index,
   ) {
     final bool isCurrent = index == player.currentIndex;
-    return InkWell(
-      key: ValueKey<String>('music_queue_row_$index'),
-      onTap: () => player.setQueue(player.queue.items, startIndex: index),
-      child: Padding(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      strokeWidth: TvFocusStyle.strokeSmall,
+      scaleOnFocus: 1.0,
+      child: InkWell(
+        key: ValueKey<String>('music_queue_row_$index'),
+        autofocus: index == 0,
+        onTap: () => player.setQueue(player.queue.items, startIndex: index),
+        child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: VboxSpacing.lg,
           vertical: VboxSpacing.xs,
@@ -165,6 +178,7 @@ class MusicQueueSheet extends StatelessWidget {
               ),
           ],
         ),
+      ),
       ),
     );
   }
