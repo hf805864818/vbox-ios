@@ -9,6 +9,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../../data/datasources/local/cloud_drive_sort_store.dart';
 import '../../../data/datasources/local/prefs_manager.dart';
@@ -17,6 +18,8 @@ import '../../theme/tokens/colors.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../ui_mode/ui_mode.dart';
+import '../../widgets/input/input.dart';
 import 'cloud_drive_widgets.dart';
 
 /// 网盘排序弹窗。
@@ -71,9 +74,20 @@ class _CloudDriveSortPopupState extends State<CloudDriveSortPopup> {
     await _load();
   }
 
+  /// 是否遥控模态（宿主未注入 UiFormController 时按触摸处理）。
+  bool get _isRemote {
+    try {
+      return Provider.of<UiFormController>(context, listen: false).modality ==
+          InputModality.remote;
+    } catch (_) {
+      return false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final bool remote = _isRemote;
     return Dialog(
       backgroundColor: Colors.transparent,
       elevation: 0,
@@ -91,6 +105,16 @@ class _CloudDriveSortPopupState extends State<CloudDriveSortPopup> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 _header(scheme),
+                if (remote) ...<Widget>[
+                  const SizedBox(height: VboxSpacing.xs),
+                  Text(
+                    '遥控排序：OK 与下一项交换',
+                    style: TextStyle(
+                      fontSize: VboxTypography.s12,
+                      color: scheme.primary,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: VboxSpacing.md),
                 Flexible(child: _list(scheme)),
                 const SizedBox(height: VboxSpacing.md),
@@ -149,44 +173,62 @@ class _CloudDriveSortPopupState extends State<CloudDriveSortPopup> {
     }
     return ConstrainedBox(
       constraints: const BoxConstraints(maxHeight: 340),
-      child: ReorderableListView.builder(
-        shrinkWrap: true,
-        buildDefaultDragHandles: true,
-        itemCount: _order.length,
-        onReorderItem: _onReorder,
-        itemBuilder: (BuildContext context, int index) {
-          final CloudDriveType type = _order[index];
-          return Container(
-            key: ValueKey<String>('cloud_sort_${type.id}'),
-            padding: const EdgeInsets.symmetric(vertical: VboxSpacing.sm),
-            child: Row(
-              children: <Widget>[
-                Icon(
-                  Icons.drag_handle,
-                  size: VboxTypography.s16,
-                  color: scheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: VboxSpacing.sm),
-                Icon(
-                  cloudDriveIcon(type),
-                  size: VboxTypography.s16,
-                  color: VboxColors.selected,
-                ),
-                const SizedBox(width: VboxSpacing.sm),
-                Expanded(
-                  child: Text(
-                    type.displayName,
-                    style: TextStyle(
-                      fontSize: VboxTypography.s14,
-                      fontWeight: FontWeight.w500,
-                      color: scheme.onSurface,
+      child: RemoteScrollable(
+        axis: Axis.vertical,
+        child: ReorderableListView.builder(
+          shrinkWrap: true,
+          buildDefaultDragHandles: true,
+          itemCount: _order.length,
+          onReorderItem: _onReorder,
+          itemBuilder: (BuildContext context, int index) {
+            final CloudDriveType type = _order[index];
+            final Key itemKey = ValueKey<String>('cloud_sort_${type.id}');
+            final Widget row = Padding(
+              padding: const EdgeInsets.symmetric(vertical: VboxSpacing.sm),
+              child: Row(
+                children: <Widget>[
+                  Icon(
+                    Icons.drag_handle,
+                    size: VboxTypography.s16,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: VboxSpacing.sm),
+                  Icon(
+                    cloudDriveIcon(type),
+                    size: VboxTypography.s16,
+                    color: VboxColors.selected,
+                  ),
+                  const SizedBox(width: VboxSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      type.displayName,
+                      style: TextStyle(
+                        fontSize: VboxTypography.s14,
+                        fontWeight: FontWeight.w500,
+                        color: scheme.onSurface,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
+            );
+            if (!_isRemote) {
+              return Container(key: itemKey, child: row);
+            }
+            // 遥控排序：OK 与下一项交换（最后一项与第一项交换）；
+            // 触摸长按拖拽仍走 ReorderableListView 默认手柄。
+            final bool canMove = _order.length > 1;
+            return FocusableTap(
+              key: itemKey,
+              onTap: canMove
+                  ? () => _onReorder(index, (index + 1) % _order.length)
+                  : null,
+              borderRadius: BorderRadius.circular(VboxRadii.r12),
+              semanticLabel: '${type.displayName}，确定键与下一项交换位置',
+              child: row,
             ),
-          );
-        },
+          },
+        ),
       ),
     );
   }
