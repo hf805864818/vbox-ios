@@ -39,6 +39,7 @@ import '../../theme/tokens/colors.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/platform_async_image.dart';
 import '../player/player_page.dart';
 
@@ -467,6 +468,7 @@ class _WelfareVideoBridgePageState extends State<WelfareVideoBridgePage> {
   Widget _panelBarrier(bool isSelect) {
     return Positioned.fill(
       child: GestureDetector(
+        excludeFromSemantics: true,
         onTap: () => setState(() {
           if (isSelect) {
             _showSelectPanel = false;
@@ -499,19 +501,21 @@ class _WelfareVideoBridgePageState extends State<WelfareVideoBridgePage> {
 
   Widget _body(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return ListView(
-      padding: const EdgeInsets.only(
-        top: VboxSpacing.xl,
-        bottom: VboxSpacing.xxl,
+    return RemoteScrollable(
+      child: ListView(
+        padding: const EdgeInsets.only(
+          top: VboxSpacing.xl,
+          bottom: VboxSpacing.xxl,
+        ),
+        children: <Widget>[
+          _cover(context, scheme),
+          const SizedBox(height: VboxSpacing.lg),
+          if (_errorMsg != null)
+            _errorState(scheme)
+          else if (_detail != null)
+            ..._detailState(context, scheme, _detail!),
+        ],
       ),
-      children: <Widget>[
-        _cover(context, scheme),
-        const SizedBox(height: VboxSpacing.lg),
-        if (_errorMsg != null)
-          _errorState(scheme)
-        else if (_detail != null)
-          ..._detailState(context, scheme, _detail!),
-      ],
     );
   }
 
@@ -556,8 +560,10 @@ class _WelfareVideoBridgePageState extends State<WelfareVideoBridgePage> {
                 ),
               if (showPlay)
                 Center(
-                  child: GestureDetector(
+                  child: FocusableTap(
                     onTap: _playFirst,
+                    borderRadius: BorderRadius.circular(VboxRadii.capsule),
+                    semanticLabel: '播放',
                     child: Icon(
                       Icons.play_circle_fill,
                       size: 64,
@@ -687,11 +693,13 @@ class _WelfareVideoBridgePageState extends State<WelfareVideoBridgePage> {
         ? '立即播放'
         : '播放${_selectedEpisode?.name ?? eps.first.name}';
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
-      child: Row(
-        children: <Widget>[
+    return RemoteScrollable(
+      axis: Axis.horizontal,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
+        child: Row(
+          children: <Widget>[
           if (eps.length > 1) ...<Widget>[
             _pillButton(
               scheme: scheme,
@@ -732,7 +740,8 @@ class _WelfareVideoBridgePageState extends State<WelfareVideoBridgePage> {
             label: '下载',
             onTap: _showDownloadSheet,
           ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -753,11 +762,15 @@ class _WelfareVideoBridgePageState extends State<WelfareVideoBridgePage> {
             : scheme.primary.withValues(alpha: 0.10));
     final Color fg = filled ? scheme.onPrimary : accent;
 
-    return Material(
-      color: bg,
-      shape: const StadiumBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r20),
+      strokeWidth: TvFocusStyle.strokeSmall,
+      scaleOnFocus: 1.0,
+      child: Material(
+        color: bg,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
         customBorder: const StadiumBorder(),
         onTap: onTap,
         child: Padding(
@@ -780,6 +793,7 @@ class _WelfareVideoBridgePageState extends State<WelfareVideoBridgePage> {
               ),
             ],
           ),
+        ),
         ),
       ),
     );
@@ -984,8 +998,9 @@ class _FuliFloatingPanel extends StatelessWidget {
             ),
           ),
           Flexible(
-            child: SingleChildScrollView(
-              child: Column(
+            child: RemoteScrollable(
+              child: SingleChildScrollView(
+                child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
                   for (int i = 0; i < items.length; i++) ...<Widget>[
@@ -998,6 +1013,7 @@ class _FuliFloatingPanel extends StatelessWidget {
                       ),
                   ],
                 ],
+                ),
               ),
             ),
           ),
@@ -1007,9 +1023,13 @@ class _FuliFloatingPanel extends StatelessWidget {
   }
 
   Widget _row(_FuliPanelItem item) {
-    return InkWell(
-      onTap: item.onTap,
-      child: Container(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      strokeWidth: TvFocusStyle.strokeSmall,
+      scaleOnFocus: 1.0,
+      child: InkWell(
+        onTap: item.onTap,
+        child: Container(
         width: double.infinity,
         padding: VboxSpacing.symmetric(
           horizontal: VboxSpacing.lg - 2,
@@ -1044,6 +1064,7 @@ class _FuliFloatingPanel extends StatelessWidget {
               ),
             ],
           ],
+        ),
         ),
       ),
     );
@@ -1157,14 +1178,15 @@ class _WelfareDownloadSheetState extends State<_WelfareDownloadSheet> {
               ),
             ),
             Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(
-                  VboxSpacing.lg,
-                  0,
-                  VboxSpacing.lg,
-                  VboxSpacing.xxl,
-                ),
-                child: GridView.builder(
+              child: RemoteScrollable(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(
+                    VboxSpacing.lg,
+                    0,
+                    VboxSpacing.lg,
+                    VboxSpacing.xxl,
+                  ),
+                  child: GridView.builder(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -1177,6 +1199,7 @@ class _WelfareDownloadSheetState extends State<_WelfareDownloadSheet> {
                   itemBuilder: (BuildContext context, int index) {
                     return _downloadCell(scheme, widget.episodes[index], index);
                   },
+                  ),
                 ),
               ),
             ),
@@ -1218,13 +1241,17 @@ class _WelfareDownloadSheetState extends State<_WelfareDownloadSheet> {
 
   Widget _downloadCell(ColorScheme scheme, FuliEpisode ep, int index) {
     final bool isSelected = _selectedIndices.contains(index);
-    return Material(
-      color: isSelected
-          ? scheme.primary
-          : scheme.onSurface.withValues(alpha: 0.12),
-      borderRadius: BorderRadius.circular(VboxRadii.r8),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      strokeWidth: TvFocusStyle.strokeSmall,
+      scaleOnFocus: 1.0,
+      child: Material(
+        color: isSelected
+            ? scheme.primary
+            : scheme.onSurface.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(VboxRadii.r8),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
         onTap: () => setState(() {
           if (isSelected) {
             _selectedIndices.remove(index);
@@ -1248,6 +1275,7 @@ class _WelfareDownloadSheetState extends State<_WelfareDownloadSheet> {
               ),
             ),
           ),
+        ),
         ),
       ),
     );
