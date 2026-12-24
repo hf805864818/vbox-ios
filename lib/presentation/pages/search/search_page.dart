@@ -788,7 +788,11 @@ class _SearchPageState extends State<SearchPage> {
           ),
           const SizedBox(width: VboxSpacing.sm),
           Expanded(
-            child: TextField(
+            // 遥控友好输入框：触摸路径与普通 TextField 等价（同一 decoration、
+            // 同一 focusNode 供 Ctrl+F / Esc 复用），remote 模态下才叠加焦点描边
+            // 与动作提示胶囊。`.search` 便捷工厂不透传 decoration/focusNode，
+            // 故直接用构造器并显式指定 TextInputAction.search（等价 .search）。
+            child: RemoteTextField(
               controller: _controller,
               focusNode: _focus,
               // 桌面端进页即聚焦（顺手让快捷键有焦点落点）；移动端不聚焦，
@@ -796,6 +800,7 @@ class _SearchPageState extends State<SearchPage> {
               // [_isTestHarness]）。
               autofocus: _isDesktop && !_isTestHarness,
               textInputAction: TextInputAction.search,
+              actionHint: '搜索',
               decoration: const InputDecoration(
                 hintText: '搜索影片、剧集',
                 border: InputBorder.none,
@@ -895,29 +900,34 @@ class _SearchPageState extends State<SearchPage> {
     final List<DoubanSubject> doubanItems =
         _doubanCache[_doubanTabs[_doubanTab].$1] ?? const <DoubanSubject>[];
     final bool showDouban = _douban != null;
-    return ListView(
-      padding: const EdgeInsets.symmetric(vertical: VboxSpacing.md),
-      children: <Widget>[
-        if (_historyWords.isNotEmpty) _buildHistory(),
-        if (showDouban) ...<Widget>[
-          _buildDoubanTabs(),
-          _buildDoubanList(doubanItems),
-          const Divider(height: VboxSpacing.xl),
+    return RemoteScrollable(
+      axis: Axis.vertical,
+      child: ListView(
+        padding: const EdgeInsets.symmetric(vertical: VboxSpacing.md),
+        children: <Widget>[
+          if (_historyWords.isNotEmpty) _buildHistory(),
+          if (showDouban) ...<Widget>[
+            _buildDoubanTabs(),
+            _buildDoubanList(doubanItems),
+            const Divider(height: VboxSpacing.xl),
+          ],
+          if (sites.isNotEmpty) _buildAllSites(sites),
+          if (_historyWords.isEmpty && !showDouban && sites.isEmpty)
+            const _EmptyHint(text: '输入关键词，搜索你想要的影片'),
         ],
-        if (sites.isNotEmpty) _buildAllSites(sites),
-        if (_historyWords.isEmpty && !showDouban && sites.isEmpty)
-          const _EmptyHint(text: '输入关键词，搜索你想要的影片'),
-      ],
+      ),
     );
   }
 
   /// 豆瓣栏目标签行（对齐 iOS `SearchView.doubanTabs` 下划线标签）。
   Widget _buildDoubanTabs() {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
-      child: Row(
+    return RemoteScrollable(
+      axis: Axis.horizontal,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
+        child: Row(
         children: <Widget>[
           for (int i = 0; i < _doubanTabs.length; i++) ...<Widget>[
             if (i > 0) ...<Widget>[
@@ -967,6 +977,7 @@ class _SearchPageState extends State<SearchPage> {
             ),
           ],
         ],
+        ),
       ),
     );
   }
@@ -1070,22 +1081,25 @@ class _SearchPageState extends State<SearchPage> {
         ),
         SizedBox(
           height: 40,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
-            itemCount: _historyWords.length,
-            separatorBuilder: (BuildContext context, int index) =>
-                const SizedBox(width: VboxSpacing.sm),
-            itemBuilder: (BuildContext context, int index) {
-              final String word = _historyWords[index];
-              return VboxChip(
-                label: word,
-                dense: true,
-                // 对齐 iOS `SearchHistoryChip`：每颗历史胶囊带 `clock` 图标。
-                icon: Icons.history,
-                onTap: () => _useHistoryWord(word),
-              );
-            },
+          child: RemoteScrollable(
+            axis: Axis.horizontal,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
+              itemCount: _historyWords.length,
+              separatorBuilder: (BuildContext context, int index) =>
+                  const SizedBox(width: VboxSpacing.sm),
+              itemBuilder: (BuildContext context, int index) {
+                final String word = _historyWords[index];
+                return VboxChip(
+                  label: word,
+                  dense: true,
+                  // 对齐 iOS `SearchHistoryChip`：每颗历史胶囊带 `clock` 图标。
+                  icon: Icons.history,
+                  onTap: () => _useHistoryWord(word),
+                );
+              },
+            ),
           ),
         ),
       ],
@@ -1192,19 +1206,22 @@ class _SearchPageState extends State<SearchPage> {
       children: <Widget>[
         SizedBox(
           width: panelWidth,
-          child: ListView(
-            padding: const EdgeInsets.symmetric(
-              vertical: VboxSpacing.sm,
-              horizontal: VboxSpacing.sm,
+          child: RemoteScrollable(
+            axis: Axis.vertical,
+            child: ListView(
+              padding: const EdgeInsets.symmetric(
+                vertical: VboxSpacing.sm,
+                horizontal: VboxSpacing.sm,
+              ),
+              children: <Widget>[
+                for (final _SourceGroup g in groups)
+                  _SourceLabel(
+                    name: g.source,
+                    selected: g.source == sel,
+                    onTap: () => setState(() => _selectedSource = g.source),
+                  ),
+              ],
             ),
-            children: <Widget>[
-              for (final _SourceGroup g in groups)
-                _SourceLabel(
-                  name: g.source,
-                  selected: g.source == sel,
-                  onTap: () => setState(() => _selectedSource = g.source),
-                ),
-            ],
           ),
         ),
         const VerticalDivider(width: 1),
@@ -1224,16 +1241,19 @@ class _SearchPageState extends State<SearchPage> {
         constraints: BoxConstraints(
           maxWidth: _isDesktop ? _maxResultWidth : double.infinity,
         ),
-        child: ListView.builder(
-          padding: const EdgeInsets.all(VboxSpacing.md),
-          itemCount: items.length,
-          itemBuilder: (BuildContext context, int index) {
-            final VodItem vod = items[index];
-            return Padding(
-              padding: const EdgeInsets.only(bottom: VboxSpacing.md),
-              child: _ResultCard(vod: vod, onTap: () => _openDetail(vod)),
-            );
-          },
+        child: RemoteScrollable(
+          axis: Axis.vertical,
+          child: ListView.builder(
+            padding: const EdgeInsets.all(VboxSpacing.md),
+            itemCount: items.length,
+            itemBuilder: (BuildContext context, int index) {
+              final VodItem vod = items[index];
+              return Padding(
+                padding: const EdgeInsets.only(bottom: VboxSpacing.md),
+                child: _ResultCard(vod: vod, onTap: () => _openDetail(vod)),
+              );
+            },
+          ),
         ),
       ),
     );
