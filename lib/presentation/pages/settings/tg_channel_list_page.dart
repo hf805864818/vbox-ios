@@ -21,6 +21,7 @@ import 'package:flutter/material.dart';
 import '../../../data/datasources/local/tg_search_config_store.dart';
 import '../../../domain/entities/tg/tg_channel.dart';
 import '../../theme/theme.dart';
+import '../../widgets/input/input.dart';
 
 /// TG 频道管理页。
 class TGChannelListPage extends StatefulWidget {
@@ -64,20 +65,23 @@ class _TGChannelListPageState extends State<TGChannelListPage> {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.only(
-          top: VboxSpacing.lg,
-          bottom: VboxSpacing.xxxl,
+      body: RemoteScrollable(
+        axis: Axis.vertical,
+        child: ListView(
+          padding: const EdgeInsets.only(
+            top: VboxSpacing.lg,
+            bottom: VboxSpacing.xxxl,
+          ),
+          children: <Widget>[
+            if (hasChannels) ...<Widget>[
+              _sectionTitle('自定义频道（${_store.channels.length} 个）'),
+              _channelGroup(context),
+            ] else
+              _emptyHint(context),
+            _sectionTitle('快捷添加常用频道'),
+            _presetGrid(context),
+          ],
         ),
-        children: <Widget>[
-          if (hasChannels) ...<Widget>[
-            _sectionTitle('自定义频道（${_store.channels.length} 个）'),
-            _channelGroup(context),
-          ] else
-            _emptyHint(context),
-          _sectionTitle('快捷添加常用频道'),
-          _presetGrid(context),
-        ],
       ),
     );
   }
@@ -266,31 +270,34 @@ class _TGChannelListPageState extends State<TGChannelListPage> {
       child: Material(
         color: _palette(context).tertiary,
         borderRadius: VboxRadii.button,
-        child: InkWell(
-          borderRadius: VboxRadii.button,
-          onTap: added
-              ? null
-              : () => _store.addChannel(
-                    name: preset.name,
-                    channelId: preset.channelId,
-                  ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: <Widget>[
-              Icon(Icons.add_circle, size: VboxTypography.s13, color: primary),
-              const SizedBox(width: VboxSpacing.xs),
-              Flexible(
-                child: Text(
-                  preset.name,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: VboxTypography.s13,
-                    fontWeight: FontWeight.w500,
-                    color: primary,
+        child: FocusRing(
+          radius: VboxRadii.button,
+          child: InkWell(
+            borderRadius: VboxRadii.button,
+            onTap: added
+                ? null
+                : () => _store.addChannel(
+                      name: preset.name,
+                      channelId: preset.channelId,
+                    ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                Icon(Icons.add_circle, size: VboxTypography.s13, color: primary),
+                const SizedBox(width: VboxSpacing.xs),
+                Flexible(
+                  child: Text(
+                    preset.name,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: VboxTypography.s13,
+                      fontWeight: FontWeight.w500,
+                      color: primary,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -447,10 +454,10 @@ class _AddTgChannelSheetState extends State<AddTgChannelSheet> {
           ),
         ),
         const SizedBox(height: VboxSpacing.sm),
-        TextField(
+        RemoteTextField(
           controller: controller,
           autocorrect: false,
-          textCapitalization: TextCapitalization.none,
+          hintText: hint,
           style: TextStyle(
             fontSize: VboxTypography.s15,
             color: Theme.of(context).colorScheme.onSurface,
