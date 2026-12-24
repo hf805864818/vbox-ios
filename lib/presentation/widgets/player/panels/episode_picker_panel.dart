@@ -67,9 +67,9 @@ class EpisodePickerPanel extends StatelessWidget {
               ),
             ),
         ];
-        return SingleChildScrollView(
-          child: RemoteScrollable(
-            axis: Axis.vertical,
+        return RemoteScrollable(
+          axis: Axis.vertical,
+          child: SingleChildScrollView(
             child: GridView.count(
             crossAxisCount: cols,
             shrinkWrap: true,
