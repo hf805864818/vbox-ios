@@ -23,6 +23,11 @@ abstract class SystemBridge {
 
   /// 设备是否声明触屏特性。
   Future<bool> hasTouchscreen();
+
+  /// 系统资源配置是否为电视（`Resources.configuration.uiMode` 的 TELEVISION 档）。
+  /// 与 [getUiModeType] 互为补充：部分国产 ROM 的 `UiModeManager.currentModeType`
+  /// 报 NORMAL，但 `configuration.uiMode` 仍是 TELEVISION（对齐方案 P0-5）。
+  Future<bool> isTelevisionConfig();
 }
 
 /// `MethodChannel` 实现：调用 Android `SystemPlugin`。
@@ -58,6 +63,9 @@ class MethodChannelSystemBridge implements SystemBridge {
 
   @override
   Future<bool> hasTouchscreen() => _invoke('hasTouchscreen');
+
+  @override
+  Future<bool> isTelevisionConfig() => _invoke('isTelevisionConfig');
 }
 
 /// 平台判定兜底（非 Android 平台走编译期常量；供 resolver 复用）。
