@@ -426,7 +426,8 @@ class ShortDramaService: ObservableObject {
                                     vodActor: detailDict["vod_actor"] as? String ?? self.dramas[idx].vodActor,
                                     vodContent: detailDict["vod_content"] as? String ?? self.dramas[idx].vodContent,
                                     vodPlayFrom: self.dramas[idx].vodPlayFrom,
-                                    vodPlayUrl: self.dramas[idx].vodPlayUrl
+                                    vodPlayUrl: self.dramas[idx].vodPlayUrl,
+                                    vodTypeName: self.dramas[idx].vodTypeName
                                 )
                             }
                         }
@@ -464,6 +465,9 @@ class ShortDramaService: ObservableObject {
                     if vod.vodRemarks == nil || vod.vodRemarks?.isEmpty == true {
                         vod.vodRemarks = "\(source.name)"
                     }
+                    if vod.vodTypeName == nil || vod.vodTypeName?.isEmpty == true {
+                        vod.vodTypeName = source.categoryName
+                    }
                     vod.engineKey = engineKey
                     return vod
                 }
@@ -500,7 +504,8 @@ class ShortDramaService: ObservableObject {
                     vodActor: dict["vod_actor"] as? String,
                     vodContent: dict["vod_content"] as? String,
                     vodPlayFrom: dict["vod_play_from"] as? String,
-                    vodPlayUrl: dict["vod_play_url"] as? String
+                    vodPlayUrl: dict["vod_play_url"] as? String,
+                    vodTypeName: (dict["type_name"] as? String) ?? (dict["vod_type"] as? String) ?? source.categoryName
                 )
             }
         } catch {
@@ -509,6 +514,14 @@ class ShortDramaService: ObservableObject {
         }
     }
     
+    // MARK: - 猜你喜欢（详情页推荐）
+
+    /// 供详情页「猜你喜欢」取某短剧源分类一页条目（同源 + 跨源复用）。
+    /// 传 `source` 为该短剧源（含蜘蛛/API），内部与列表加载同一实现。
+    func fetchDramasForRecommend(source: ShortDramaSource, page: Int = 1) async -> [VodItem] {
+        await fetchSourceDramas(source: source, page: page)
+    }
+
     // MARK: - 搜索短剧
 
     func search(keyword: String) async -> [VodItem] {
@@ -595,7 +608,8 @@ class ShortDramaService: ObservableObject {
                         vodYear: dict["vod_year"] as? String,
                         vodContent: dict["vod_content"] as? String,
                         vodPlayFrom: dict["vod_play_from"] as? String,
-                        vodPlayUrl: dict["vod_play_url"] as? String
+                        vodPlayUrl: dict["vod_play_url"] as? String,
+                        vodTypeName: (dict["type_name"] as? String) ?? (dict["vod_type"] as? String)
                     )
                 }
                 allItems.append(contentsOf: items)
@@ -634,11 +648,113 @@ class ShortDramaService: ObservableObject {
                 vodYear: first["vod_year"] as? String,
                 vodContent: first["vod_content"] as? String,
                 vodPlayFrom: first["vod_play_from"] as? String,
-                vodPlayUrl: first["vod_play_url"] as? String
+                vodPlayUrl: first["vod_play_url"] as? String,
+                vodTypeName: (first["type_name"] as? String) ?? (first["vod_type"] as? String)
             )
         } catch {
             print("[ShortDrama] 详情获取失败: \(error.localizedDescription)")
             return nil
         }
+    }
+}
+
+// MARK: - 短剧详情「猜你喜欢」推荐算法（纯函数，与 Flutter `ShortDramaRecommend` 同口径）
+
+/// 短剧推荐打分 / 去重 / 抽样（纯函数）。
+enum ShortDramaRecommend {
+    /// 每批展示数量（3 列 × 2 行 = 6）。
+    static let batchSize = 6
+
+    /// 泛化短剧类型词（命中即视为「短剧泛型」，不参与具体类型加分）。
+    static let genericTypes: Set<String> = [
+        "短剧", "微短剧", "爽文短剧", "擦边短剧", "短剧大全", "竖屏剧",
+        "小剧场", "迷你剧", "微剧", "短视频剧", "短片剧", "网剧", "剧场"
+    ]
+
+    private static func norm(_ s: String?) -> String {
+        (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    /// 是否为泛化短剧类型（空串 / 泛词）。
+    static func isGenericType(_ type: String?) -> Bool {
+        let t = norm(type)
+        if t.isEmpty { return true }
+        return genericTypes.contains { $0.lowercased() == t }
+    }
+
+    /// 当前短剧类型（详情 > 列表 > 源分类名兜底）。
+    static func currentType(detail: VodItem?, drama: VodItem, sourceCategoryName: String?) -> String? {
+        if norm(detail?.vodTypeName).isEmpty == false { return detail?.vodTypeName }
+        if norm(drama.vodTypeName).isEmpty == false { return drama.vodTypeName }
+        if norm(sourceCategoryName).isEmpty == false { return sourceCategoryName }
+        return nil
+    }
+
+    /// 候选打分（类型同名/包含最高、地区、年份、演员交集、标题公共子串）。
+    static func score(current: VodItem, candidate: VodItem, currentType: String?) -> Int {
+        var s = 0
+        let ct = norm(currentType)
+        let candType = norm(candidate.vodTypeName)
+        if !isGenericType(currentType) && !isGenericType(candidate.vodTypeName) {
+            if ct == candType {
+                s += 6
+            } else if candType.contains(ct) || ct.contains(candType) {
+                s += 4
+            }
+        }
+        if !norm(current.vodArea).isEmpty && norm(current.vodArea) == norm(candidate.vodArea) { s += 2 }
+        if !norm(current.vodYear).isEmpty && norm(current.vodYear) == norm(candidate.vodYear) { s += 2 }
+        let curActors = actors(current.vodActor)
+        if !curActors.isEmpty {
+            let candActors = actors(candidate.vodActor)
+            if !candActors.isEmpty && !curActors.isDisjoint(with: candActors) { s += 3 }
+        }
+        if hasCommonSubstring(current.vodName, candidate.vodName, minLen: 2) { s += 1 }
+        return s
+    }
+
+    private static func actors(_ raw: String?) -> Set<String> {
+        let s = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.isEmpty { return [] }
+        let parts = s.components(separatedBy: CharacterSet(charactersIn: ",，、/ "))
+        return Set(parts.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty })
+    }
+
+    private static func hasCommonSubstring(_ a: String, _ b: String, minLen: Int) -> Bool {
+        let x = Array(a.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+        let y = Array(b.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+        if x.count < minLen || y.count < minLen { return false }
+        let yStr = String(y)
+        for i in 0...(x.count - minLen) {
+            if yStr.contains(String(x[i..<(i + minLen)])) { return true }
+        }
+        return false
+    }
+
+    /// 过滤 + 去重 + 打分排序（排除自身；同分随机）。
+    static func rank(current: VodItem, candidates: [VodItem], currentType: String?) -> [VodItem] {
+        var seenIds = Set<String>()
+        let selfName = norm(current.vodName)
+        var filtered: [VodItem] = []
+        for c in candidates {
+            if c.vodId == current.vodId { continue }
+            if !selfName.isEmpty && norm(c.vodName) == selfName { continue }
+            if c.vodName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
+            if !seenIds.insert(c.vodId).inserted { continue }
+            filtered.append(c)
+        }
+        let scored = filtered.map { (item: $0, s: score(current: current, candidate: $0, currentType: currentType)) }
+        // 同分随机：先打乱再按分数稳定排序。
+        let shuffled = scored.shuffled()
+        let sorted = shuffled.sorted { $0.s > $1.s }
+        return sorted.map { $0.item }
+    }
+
+    /// 从候选池随机抽一批（优先避开上一批展示过的；不足时用其余补满）。
+    static func pick(ranked: [VodItem], count: Int = batchSize, excludeIds: Set<String> = []) -> [VodItem] {
+        if ranked.isEmpty { return [] }
+        let fresh = ranked.filter { !excludeIds.contains($0.vodId) }.shuffled()
+        let rest = ranked.filter { excludeIds.contains($0.vodId) }.shuffled()
+        return Array((fresh + rest).prefix(count))
     }
 }
