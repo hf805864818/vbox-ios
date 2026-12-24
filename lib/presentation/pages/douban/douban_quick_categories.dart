@@ -16,9 +16,11 @@ import 'package:provider/provider.dart';
 
 import '../../../domain/entities/douban/douban_models.dart';
 import '../../theme/tokens/colors.dart';
+import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
 import '../../ui_mode/ui_mode.dart';
+import '../../widgets/input/input.dart';
 
 /// 首页快捷分类胶囊行。
 class DoubanQuickCategories extends StatelessWidget {
@@ -52,13 +54,16 @@ class DoubanQuickCategories extends StatelessWidget {
     // 保持左起 16px 可横向滚动，与改动前逐像素一致。
     final bool landscape = _isLandscapeForm(context);
     if (!landscape) {
-      return SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(
-          horizontal: VboxSpacing.lg,
-          vertical: VboxSpacing.md,
+      return RemoteScrollable(
+        axis: Axis.horizontal,
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(
+            horizontal: VboxSpacing.lg,
+            vertical: VboxSpacing.md,
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: tiles),
         ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: tiles),
       );
     }
     // 方案 A：可用宽 − 两端 padding 作为 Row 的最小宽；内容放得下时由
@@ -71,17 +76,20 @@ class DoubanQuickCategories extends StatelessWidget {
             ? constraints.maxWidth - horizontalPadding
             : 0.0;
         final double minWidth = rawMinWidth > 0 ? rawMinWidth : 0.0;
-        return SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(
-            horizontal: VboxSpacing.lg,
-            vertical: VboxSpacing.md,
-          ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minWidth: minWidth),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: tiles,
+        return RemoteScrollable(
+          axis: Axis.horizontal,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(
+              horizontal: VboxSpacing.lg,
+              vertical: VboxSpacing.md,
+            ),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minWidth: minWidth),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: tiles,
+              ),
             ),
           ),
         );
@@ -136,30 +144,33 @@ class _QuickTile extends StatelessWidget {
         color: fill,
         shape: StadiumBorder(side: BorderSide(color: stroke)),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: VboxSpacing.inputHorizontal,
-              vertical: VboxSpacing.sm,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text(
-                  tile.emoji,
-                  style: const TextStyle(fontSize: VboxTypography.s14),
-                ),
-                const SizedBox(width: VboxSpacing.compact),
-                Text(
-                  tile.name,
-                  style: TextStyle(
-                    fontSize: VboxTypography.s14,
-                    fontWeight: FontWeight.w500,
-                    color: foreground,
+        child: FocusRing(
+          radius: BorderRadius.circular(VboxRadii.r8),
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: VboxSpacing.inputHorizontal,
+                vertical: VboxSpacing.sm,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    tile.emoji,
+                    style: const TextStyle(fontSize: VboxTypography.s14),
                   ),
-                ),
-              ],
+                  const SizedBox(width: VboxSpacing.compact),
+                  Text(
+                    tile.name,
+                    style: TextStyle(
+                      fontSize: VboxTypography.s14,
+                      fontWeight: FontWeight.w500,
+                      color: foreground,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
