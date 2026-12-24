@@ -6,11 +6,14 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../theme/tokens/colors.dart';
+import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
 import '../../ui_mode/ui_mode.dart';
+import '../input/input.dart';
 
 /// 播放器进度条。
 class PlayerProgressBar extends StatelessWidget {
@@ -81,14 +84,17 @@ class PlayerProgressBar extends StatelessWidget {
                   overlayRadius: landscape ? 16.0 : 14.0,
                 ),
               ),
-              child: Slider(
-                value: value,
-                max: max,
-                secondaryTrackValue: seekable ? buffered : null,
-                onChanged: seekable ? (double v) {} : null,
-                onChangeEnd: seekable && onSeek != null
-                    ? (double v) => onSeek!(v.round())
-                    : null,
+              child: _focusRing(
+                context,
+                Slider(
+                  value: value,
+                  max: max,
+                  secondaryTrackValue: seekable ? buffered : null,
+                  onChanged: seekable ? (double v) {} : null,
+                  onChangeEnd: seekable && onSeek != null
+                      ? (double v) => onSeek!(v.round())
+                      : null,
+                ),
               ),
             ),
           ),
@@ -109,6 +115,21 @@ class PlayerProgressBar extends StatelessWidget {
     final int s = totalSec % 60;
     String two(int v) => v.toString().padLeft(2, '0');
     return h > 0 ? '${two(h)}:${two(m)}:${two(s)}' : '${two(m)}:${two(s)}';
+  }
+
+  /// 遥控焦点环（Slider 自身可聚焦；仅宿主注入 UiFormController 时包环）。
+  Widget _focusRing(BuildContext context, Widget slider) {
+    try {
+      Provider.of<UiFormController>(context, listen: false);
+    } catch (_) {
+      return slider;
+    }
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      strokeWidth: TvFocusStyle.strokeSmall,
+      scaleOnFocus: 1.0,
+      child: slider,
+    );
   }
 }
 
