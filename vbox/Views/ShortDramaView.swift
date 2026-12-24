@@ -327,35 +327,49 @@ struct DramaCardView: View {
     @State private var hasAppeared = false
     private let fallDistance: CGFloat = 140
     
+    /// 空封面占位（灰底 + 图片图标 + 暂无封面）。
+    private var emptyCoverPlaceholder: some View {
+        ZStack {
+            Color.gray.opacity(0.15)
+            VStack(spacing: 4) {
+                Image(systemName: "photo")
+                    .font(.system(size: 24))
+                    .foregroundColor(.gray)
+                Text("暂无封面")
+                    .font(.system(size: 10))
+                    .foregroundColor(.gray)
+            }
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             // 封面图
             ZStack(alignment: .bottomTrailing) {
-                AsyncImage(url: DoubanImageProxyServer.shared.resolvedURL(for: drama.vodPic)) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image
-                            .resizable()
-                            .aspectRatio(2.0/3.0, contentMode: .fill)
-                    case .failure:
-                        ZStack {
-                            Color.gray.opacity(0.15)
-                            VStack(spacing: 4) {
-                                Image(systemName: "photo")
-                                    .font(.system(size: 24))
-                                    .foregroundColor(.gray)
-                                Text("暂无封面")
-                                    .font(.system(size: 10))
-                                    .foregroundColor(.gray)
+                Group {
+                    if let imgURL = DoubanImageProxyServer.shared.resolvedURL(for: drama.vodPic),
+                       !drama.vodPic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        AsyncImage(url: imgURL) { phase in
+                            switch phase {
+                            case .success(let image):
+                                image
+                                    .resizable()
+                                    .aspectRatio(2.0/3.0, contentMode: .fill)
+                            case .failure:
+                                emptyCoverPlaceholder
+                            case .empty:
+                                ZStack {
+                                    Color.gray.opacity(0.08)
+                                    ProgressView()
+                                }
+                            @unknown default:
+                                Color.gray.opacity(0.15)
                             }
                         }
-                    case .empty:
-                        ZStack {
-                            Color.gray.opacity(0.08)
-                            ProgressView()
-                        }
-                    @unknown default:
-                        Color.gray.opacity(0.15)
+                    } else {
+                        // 空封面（列表接口未给图 / 已兜底补全仍失败）→ 直接占位，
+                        // 避免 AsyncImage(url: nil) 永远停在 .empty 转圈。
+                        emptyCoverPlaceholder
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 8))
