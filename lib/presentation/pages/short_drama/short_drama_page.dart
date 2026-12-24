@@ -21,15 +21,13 @@ import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
 import '../../widgets/fall_in_card.dart';
-import '../../widgets/input/focus_affordance.dart';
-import '../../widgets/input/tv_focus_style.dart';
+import '../../widgets/input/input.dart';
 import '../../ui_mode/ui_mode.dart';
 import '../../widgets/adaptive/responsive_grid.dart';
 import '../../widgets/platform_async_image.dart';
 import '../../widgets/skeleton_shimmer.dart';
 import '../../widgets/vbox/vbox.dart';
 import 'short_drama_detail_page.dart';
-import '../../widgets/input/remote_scrollable.dart';
 
 /// 短剧分类关键词（对齐 iOS `ShortDramaService.dramaKeywords`）。
 const List<String> kShortDramaKeywords = <String>[
