@@ -15,6 +15,7 @@ import '../../../domain/entities/spider/spider.dart';
 import '../../theme/tokens/colors.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/remote_source/remote_source_status_bar.dart';
 import 'source_picker_page.dart';
 
@@ -134,10 +135,12 @@ class _SourceOverlay extends StatelessWidget {
                     color: scheme.outlineVariant.withValues(alpha: 0.5),
                   ),
                   Flexible(
-                    child: ListView(
-                      padding: EdgeInsets.zero,
-                      shrinkWrap: true,
-                      children: <Widget>[
+                    child: RemoteScrollable(
+                      axis: Axis.vertical,
+                      child: ListView(
+                        padding: EdgeInsets.zero,
+                        shrinkWrap: true,
+                        children: <Widget>[
                         for (final _SourceGroup group in groups) ...<Widget>[
                           _buildGroupHeader(context, group),
                           for (int i = 0;
@@ -163,6 +166,7 @@ class _SourceOverlay extends StatelessWidget {
                         ),
                         _buildAllSourcesEntry(context),
                       ],
+                      ),
                     ),
                   ),
                 ],
@@ -199,8 +203,10 @@ class _SourceOverlay extends StatelessWidget {
   /// 「全部源」次级入口（E2-6：→ 备用全屏选择源页；选中 key 透传回浮层）。
   Widget _buildAllSourcesEntry(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: () async {
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      child: InkWell(
+        onTap: () async {
         final String? key = await showVboxSourcePickerPage(
           context,
           sites: sites,
@@ -236,6 +242,7 @@ class _SourceOverlay extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -274,9 +281,11 @@ class _SourceOverlay extends StatelessWidget {
       button: true,
       selected: selected,
       label: '切换到源 $name',
-      child: InkWell(
-        onTap: () => Navigator.of(context).pop(site.key),
-        child: Padding(
+      child: FocusRing(
+        radius: BorderRadius.circular(VboxRadii.r8),
+        child: InkWell(
+          onTap: () => Navigator.of(context).pop(site.key),
+          child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           child: Row(
             children: <Widget>[
@@ -324,6 +333,7 @@ class _SourceOverlay extends StatelessWidget {
               ),
             ],
           ),
+        ),
         ),
       ),
     );
