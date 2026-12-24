@@ -17,10 +17,12 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../../data/datasources/local/tg_search_config_store.dart';
 import '../../../domain/entities/tg/tg_channel.dart';
 import '../../theme/theme.dart';
+import '../../ui_mode/ui_mode.dart';
 import '../../widgets/input/input.dart';
 
 /// TG 频道管理页。
@@ -39,6 +41,16 @@ class _TGChannelListPageState extends State<TGChannelListPage> {
   bool _editing = false;
 
   TGSearchConfigStore get _store => widget.store ?? TGSearchConfigStore.shared;
+
+  /// 是否遥控模态（宿主未注入 UiFormController 时按触摸处理）。
+  bool get _isRemote {
+    try {
+      return Provider.of<UiFormController>(context, listen: false).modality ==
+          InputModality.remote;
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -131,17 +143,20 @@ class _TGChannelListPageState extends State<TGChannelListPage> {
       padding: const EdgeInsets.symmetric(horizontal: VboxSpacing.lg),
       child: ClipRRect(
         borderRadius: VboxRadii.chip,
-        child: ReorderableListView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          buildDefaultDragHandles: false,
-          itemCount: channels.length,
-          // `onReorderItem` 已自动处理「移除后插入」的 newIndex 偏移
-          // （对齐 Flutter 3.41+ 弃用 `onReorder` 的迁移口径），直接透传。
-          onReorderItem: (int oldIndex, int newIndex) =>
-              _store.moveChannel(from: oldIndex, to: newIndex),
-          itemBuilder: (BuildContext context, int index) =>
-              _channelRow(context, channels[index], index),
+        child: RemoteScrollable(
+          axis: Axis.vertical,
+          child: ReorderableListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            buildDefaultDragHandles: false,
+            itemCount: channels.length,
+            // `onReorderItem` 已自动处理「移除后插入」的 newIndex 偏移
+            // （对齐 Flutter 3.41+ 弃用 `onReorder` 的迁移口径），直接透传。
+            onReorderItem: (int oldIndex, int newIndex) =>
+                _store.moveChannel(from: oldIndex, to: newIndex),
+            itemBuilder: (BuildContext context, int index) =>
+                _channelRow(context, channels[index], index),
+          ),
         ),
       ),
     );
@@ -216,6 +231,23 @@ class _TGChannelListPageState extends State<TGChannelListPage> {
     );
 
     // 非编辑态：左滑删除（对齐 iOS `onDelete` 滑动删除）。
+    // 遥控模态：行内容外包 FocusableTap，OK 与下一项交换（最后与第一项交换）；
+    // Dismissible 仍是 ReorderableListView 的直接子项并保留原 key。
+    final bool remote = _isRemote;
+    final bool canMove = _store.channels.length > 1;
+    final Widget inner = remote
+        ? FocusableTap(
+            onTap: canMove
+                ? () => _store.moveChannel(
+                      from: index,
+                      to: (index + 1) % _store.channels.length,
+                    )
+                : null,
+            borderRadius: VboxRadii.chip,
+            semanticLabel: '${channel.name}，确定键与下一项交换位置',
+            child: content,
+          )
+        : content;
     return Dismissible(
       key: ValueKey<String>(channel.channelId),
       direction:
@@ -227,7 +259,7 @@ class _TGChannelListPageState extends State<TGChannelListPage> {
         padding: const EdgeInsets.only(right: VboxSpacing.lg),
         child: const Icon(Icons.delete, color: Colors.white),
       ),
-      child: content,
+      child: inner,
     );
   }
 
@@ -241,21 +273,24 @@ class _TGChannelListPageState extends State<TGChannelListPage> {
         child: Container(
           color: p.rowBackground,
           padding: const EdgeInsets.all(VboxSpacing.md),
-          child: GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: TGChannel.presetChannels.length,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisSpacing: VboxSpacing.sm,
-              crossAxisSpacing: VboxSpacing.sm,
-              mainAxisExtent: 40,
+          child: RemoteScrollable(
+            axis: Axis.vertical,
+            child: GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: TGChannel.presetChannels.length,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: VboxSpacing.sm,
+                crossAxisSpacing: VboxSpacing.sm,
+                mainAxisExtent: 40,
+              ),
+              itemBuilder: (BuildContext context, int index) {
+                final TGChannel preset = TGChannel.presetChannels[index];
+                final bool added = _store.containsChannel(preset.channelId);
+                return _presetButton(context, preset, added);
+              },
             ),
-            itemBuilder: (BuildContext context, int index) {
-              final TGChannel preset = TGChannel.presetChannels[index];
-              final bool added = _store.containsChannel(preset.channelId);
-              return _presetButton(context, preset, added);
-            },
           ),
         ),
       ),
@@ -355,9 +390,30 @@ class _AddTgChannelSheetState extends State<AddTgChannelSheet> {
 
   bool get _canSubmit => _channelId.text.trim().isNotEmpty;
 
+  /// 是否遥控模态（宿主未注入 UiFormController 时按触摸处理）。
+  bool get _isRemote {
+    try {
+      return Provider.of<UiFormController>(context, listen: false).modality ==
+          InputModality.remote;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 提交添加（「添加」按钮与第二个输入框回车共用）。
+  void _submit() {
+    if (!_canSubmit) return;
+    widget.store.addChannel(
+      name: _name.text,
+      channelId: _channelId.text,
+    );
+    Navigator.of(context).pop();
+  }
+
   @override
   Widget build(BuildContext context) {
     final _TgPalette p = _TgPalette.of(context);
+    final bool remote = _isRemote;
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(
@@ -377,6 +433,8 @@ class _AddTgChannelSheetState extends State<AddTgChannelSheet> {
               label: '频道名称',
               hint: '如：UC夸克资源',
               controller: _name,
+              autofocus: remote,
+              onSubmitted: (_) => FocusScope.of(context).nextFocus(),
             ),
             const SizedBox(height: VboxSpacing.lg),
             _field(
@@ -384,6 +442,7 @@ class _AddTgChannelSheetState extends State<AddTgChannelSheet> {
               label: '频道 ID',
               hint: '如：ucquark',
               controller: _channelId,
+              onSubmitted: (_) => _submit(),
             ),
             const SizedBox(height: VboxSpacing.sm),
             Text(
@@ -418,17 +477,12 @@ class _AddTgChannelSheetState extends State<AddTgChannelSheet> {
             ),
           ),
         ),
-        TextButton(
-          onPressed: _canSubmit
-              ? () {
-                  widget.store.addChannel(
-                    name: _name.text,
-                    channelId: _channelId.text,
-                  );
-                  Navigator.of(context).pop();
-                }
-              : null,
-          child: const Text('添加'),
+        FocusRing(
+          radius: BorderRadius.circular(VboxRadii.r8),
+          child: TextButton(
+            onPressed: _canSubmit ? _submit : null,
+            child: const Text('添加'),
+          ),
         ),
       ],
     );
@@ -440,6 +494,8 @@ class _AddTgChannelSheetState extends State<AddTgChannelSheet> {
     required String label,
     required String hint,
     required TextEditingController controller,
+    bool autofocus = false,
+    ValueChanged<String>? onSubmitted,
   }) {
     final _TgPalette p = _TgPalette.of(context);
     return Column(
@@ -458,6 +514,8 @@ class _AddTgChannelSheetState extends State<AddTgChannelSheet> {
           controller: controller,
           autocorrect: false,
           hintText: hint,
+          autofocus: autofocus,
+          onSubmitted: onSubmitted,
           style: TextStyle(
             fontSize: VboxTypography.s15,
             color: Theme.of(context).colorScheme.onSurface,
