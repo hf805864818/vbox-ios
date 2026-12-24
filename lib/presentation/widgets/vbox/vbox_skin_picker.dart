@@ -21,6 +21,7 @@ import '../../theme/tokens/colors.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../input/input.dart';
 
 /// 皮肤选择器（2×2 四选，对齐 iOS `skinSettingsSection` 的 `LazyVGrid`）。
 class VboxSkinPicker extends StatelessWidget {
@@ -142,10 +143,14 @@ class VboxSkinCard extends StatelessWidget {
       label: skin.title,
       child: Material(
         color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(VboxRadii.r10),
-          child: DecoratedBox(
+        child: FocusRing(
+          radius: BorderRadius.circular(VboxRadii.r10),
+          strokeWidth: TvFocusStyle.strokeSmall,
+          scaleOnFocus: 1.0,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(VboxRadii.r10),
+            child: DecoratedBox(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(VboxRadii.r10),
               gradient: fill,
@@ -182,6 +187,7 @@ class VboxSkinCard extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
             ),
           ),
         ),
