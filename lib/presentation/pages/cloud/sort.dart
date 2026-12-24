@@ -226,7 +226,7 @@ class _CloudDriveSortPopupState extends State<CloudDriveSortPopup> {
               borderRadius: BorderRadius.circular(VboxRadii.r12),
               semanticLabel: '${type.displayName}，确定键与下一项交换位置',
               child: row,
-            ),
+            );
           },
         ),
       ),
