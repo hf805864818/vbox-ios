@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import '../../../theme/tokens/radii.dart';
 import '../../../theme/tokens/spacing.dart';
 import '../../../theme/tokens/typography.dart';
+import '../../input/input.dart';
 import 'player_panel_container.dart';
 
 /// 长按倍速可选档位（对齐 iOS `LongPressSpeedSettingsPanel.speeds`）。
@@ -64,6 +65,7 @@ class LongPressSpeedSettingsPanel extends StatelessWidget {
                     label: formatSpeed(kLongPressSpeedOptions[i]),
                     selected:
                         (kLongPressSpeedOptions[i] - current).abs() < 0.001,
+                    autofocus: i == 0 && onSelect != null,
                     onTap: onSelect == null
                         ? null
                         : () => onSelect!(kLongPressSpeedOptions[i]),
@@ -92,16 +94,19 @@ class _SpeedOption extends StatelessWidget {
     required this.label,
     required this.selected,
     this.onTap,
+    this.autofocus = false,
   });
 
   final String label;
   final bool selected;
   final VoidCallback? onTap;
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    final Widget option = InkWell(
       onTap: onTap,
+      autofocus: autofocus,
       borderRadius: VboxRadii.card,
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: VboxSpacing.lg),
@@ -123,5 +128,6 @@ class _SpeedOption extends StatelessWidget {
         ),
       ),
     );
+    return maybePanelFocusRing(context, option, radius: VboxRadii.r12);
   }
 }
