@@ -105,11 +105,15 @@ class _FocusRingState extends State<FocusRing> {
     }
     final bool show = remote && widget.enabled && _focused;
 
+    // 描边画在 foreground（覆盖在 child 之上）：child 常为 Material / Container
+    //（自带不透明背景），若画在 background 会被盖住 → 真机焦点环看不见。
+    // 边框覆盖在子项边缘（3px 内描），不改变布局尺寸。
     final Widget visual = AnimatedScale(
       scale: show ? widget.scaleOnFocus : 1.0,
       duration: FocusRing.duration,
       curve: Curves.easeOut,
       child: DecoratedBox(
+        position: DecorationPosition.foreground,
         decoration: BoxDecoration(
           borderRadius: widget.radius ?? VboxRadii.card,
           border: Border.all(
@@ -128,7 +132,7 @@ class _FocusRingState extends State<FocusRing> {
 
     final FocusNode? external = widget.focusNode;
     if (external != null) {
-      // 旧语义：自身提供焦点停靠点。
+      // 旧语义：自身提供焦点停靠点（external node）。
       return Focus(
         focusNode: external,
         onFocusChange: _sync,
@@ -136,6 +140,8 @@ class _FocusRingState extends State<FocusRing> {
       );
     }
     // 新语义：仅监听子树焦点，不新增焦点停靠点。
+    // 触摸/键鼠模态不建 Focus 监听（避免触摸点击时无谓 setState 重建）。
+    if (!remote) return widget.child;
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
