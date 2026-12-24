@@ -426,17 +426,18 @@ class _ShortDramaPageState extends State<ShortDramaPage> {
                   Icon(Icons.search, size: 18, color: scheme.outline),
                   const SizedBox(width: VboxSpacing.sm),
                   Expanded(
-                    child: TextField(
+                    child: RemoteTextField(
                       controller: _controller,
                       focusNode: _searchFocus,
                       textInputAction: TextInputAction.search,
+                      hintText: '搜索短剧',
+                      onSubmitted: _submitSearch,
+                      style: const TextStyle(fontSize: VboxTypography.s15),
                       decoration: const InputDecoration(
                         hintText: '搜索短剧',
                         border: InputBorder.none,
                         isDense: true,
                       ),
-                      style: const TextStyle(fontSize: VboxTypography.s15),
-                      onSubmitted: _submitSearch,
                     ),
                   ),
                   if (_controller.text.isNotEmpty)
