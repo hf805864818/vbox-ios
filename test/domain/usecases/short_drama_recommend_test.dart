@@ -82,7 +82,7 @@ void main() {
   group('rank：排除自身 + 去重 + 按分排序', () {
     test('排除自身 id / 同名，去重，按同类型优先', () {
       final VodItem cur = drama('1', name: '霍总夫人', type: '都市爱情');
-      const Random rnd = Random(42);
+      final Random rnd = Random(42);
       final List<VodItem> ranked = ShortDramaRecommend.rank(
         current: cur,
         candidates: <VodItem>[
