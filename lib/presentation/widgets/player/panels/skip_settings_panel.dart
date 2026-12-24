@@ -16,6 +16,7 @@ import '../../../../platform/player/skip_settings.dart';
 import '../../../theme/tokens/colors.dart';
 import '../../../theme/tokens/spacing.dart';
 import '../../../theme/tokens/typography.dart';
+import '../../input/input.dart';
 import 'player_panel_container.dart';
 
 /// 片头片尾设置面板（含壳）。
@@ -42,14 +43,17 @@ class SkipSettingsPanel extends StatelessWidget {
     return PlayerPanelContainer(
       title: '片头片尾',
       onClose: onClose,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          _SkipRow(
+      child: RemoteScrollable(
+        axis: Axis.vertical,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            _SkipRow(
             icon: Icons.fast_forward_rounded,
             title: '跳过片头',
             enabled: settings.introEnabled,
             seconds: settings.introSeconds,
+            autofocus: onChanged != null,
             onToggle: onChanged == null
                 ? null
                 : (bool v) => _emit(settings.copyWith(introEnabled: v)),
@@ -57,8 +61,8 @@ class SkipSettingsPanel extends StatelessWidget {
                 ? null
                 : (int s) => _emit(settings.copyWith(introSeconds: s)),
           ),
-          const Divider(height: 1, color: Colors.white12),
-          _SkipRow(
+            const Divider(height: 1, color: Colors.white12),
+            _SkipRow(
             icon: Icons.fast_rewind_rounded,
             title: '跳过片尾',
             enabled: settings.outroEnabled,
@@ -70,7 +74,8 @@ class SkipSettingsPanel extends StatelessWidget {
                 ? null
                 : (int s) => _emit(settings.copyWith(outroSeconds: s)),
           ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -90,6 +95,7 @@ class _SkipRow extends StatelessWidget {
     required this.seconds,
     this.onToggle,
     this.onSeconds,
+    this.autofocus = false,
   });
 
   final IconData icon;
@@ -98,6 +104,7 @@ class _SkipRow extends StatelessWidget {
   final int seconds;
   final ValueChanged<bool>? onToggle;
   final ValueChanged<int>? onSeconds;
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -126,6 +133,7 @@ class _SkipRow extends StatelessWidget {
               Switch(
                 value: enabled,
                 onChanged: onToggle,
+                autofocus: autofocus,
                 activeThumbColor: VboxColors.playerAccentGreen,
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
