@@ -228,11 +228,12 @@ void main() {
       await tester.pumpWidget(_host(manager));
       await tester.pump();
 
-      // 悬浮按键全尺寸占位 → 点击其内部气泡（唯一 GestureDetector）。
+      // 悬浮按键全尺寸占位 → 点击其内部气泡（外层拖拽 GestureDetector + 内层
+      // FocusableTap 各带一个 GestureDetector，取第一个即可命中气泡中心）。
       await tester.tap(find.descendant(
         of: find.byType(FloatingVideoDownloadButton),
         matching: find.byType(GestureDetector),
-      ));
+      ).first);
       await tester.pumpAndSettle();
 
       expect(find.text('下载管理'), findsOneWidget);
