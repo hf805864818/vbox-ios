@@ -333,9 +333,11 @@ class _CategoryPageState extends State<CategoryPage> {
             ),
           ),
           Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
+            child: RemoteScrollable(
+              axis: Axis.horizontal,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
                 children: <Widget>[
                   VboxChip(
                     label: '全部',
@@ -351,6 +353,7 @@ class _CategoryPageState extends State<CategoryPage> {
                     ),
                   ],
                 ],
+              ),
               ),
             ),
           ),
@@ -390,25 +393,30 @@ class _CategoryPageState extends State<CategoryPage> {
       child: Row(
         children: <Widget>[
           // 返回（对齐 iOS `chevron.left`，32x32）。
-          InkWell(
-            onTap: () => Navigator.of(context).maybePop(),
-            borderRadius: BorderRadius.circular(16),
-            child: SizedBox(
-              width: 32,
-              height: 32,
-              child: Icon(
-                Icons.chevron_left,
-                size: 22,
-                color: scheme.onSurface,
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r16),
+            child: InkWell(
+              onTap: () => Navigator.of(context).maybePop(),
+              borderRadius: BorderRadius.circular(16),
+              child: SizedBox(
+                width: 32,
+                height: 32,
+                child: Icon(
+                  Icons.chevron_left,
+                  size: 22,
+                  color: scheme.onSurface,
+                ),
               ),
             ),
           ),
           const SizedBox(width: 10),
           // 源名 + 下拉箭头 → 打开左上角切换源浮层。
-          InkWell(
-            onTap: _switchSource,
-            borderRadius: BorderRadius.circular(8),
-            child: Row(
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r8),
+            child: InkWell(
+              onTap: _switchSource,
+              borderRadius: BorderRadius.circular(8),
+              child: Row(
               children: <Widget>[
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 180),
@@ -430,6 +438,7 @@ class _CategoryPageState extends State<CategoryPage> {
                   color: scheme.onSurfaceVariant,
                 ),
               ],
+            ),
             ),
           ),
           const Spacer(),
@@ -488,10 +497,12 @@ class _CategoryPageState extends State<CategoryPage> {
     if (categories == null || categories.isEmpty) {
       return const SizedBox.shrink();
     }
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
-      child: Row(
+    return RemoteScrollable(
+      axis: Axis.horizontal,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
+        child: Row(
         children: <Widget>[
           VboxChip(
             label: '全部',
@@ -507,6 +518,7 @@ class _CategoryPageState extends State<CategoryPage> {
             ),
           ],
         ],
+      ),
       ),
     );
   }
@@ -771,7 +783,13 @@ class _ErrorRetry extends StatelessWidget {
             const SizedBox(height: 12),
             Text(message, textAlign: TextAlign.center),
             const SizedBox(height: 12),
-            FilledButton.tonal(onPressed: onRetry, child: const Text('重试')),
+            FocusRing(
+              radius: VboxRadii.button,
+              child: FilledButton.tonal(
+                onPressed: onRetry,
+                child: const Text('重试'),
+              ),
+            ),
           ],
         ),
       ),
