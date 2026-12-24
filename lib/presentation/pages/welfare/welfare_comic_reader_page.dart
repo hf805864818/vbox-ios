@@ -31,6 +31,7 @@ import 'package:saver_gallery/saver_gallery.dart';
 
 import '../../../domain/entities/welfare/fuli_models.dart';
 import '../../../domain/services/fuli_base_service.dart';
+import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
 import '../../widgets/input/input.dart';
@@ -260,7 +261,10 @@ class _WelfareComicReaderPageState extends State<WelfareComicReaderPage> {
   Widget _reader(BuildContext context) {
     return Stack(
       children: <Widget>[
+        // 纯展示列表（子项无 FocusableTap）：takeFocusWhenEmpty 让容器自己可聚焦，
+        // 方向键才能冒泡到这里滚动；OK 仍由 GestureDetector 切换工具栏。
         RemoteScrollable(
+          takeFocusWhenEmpty: true,
           child: GestureDetector(
             onTap: _toggleBars,
             child: ListView.builder(
@@ -317,10 +321,13 @@ class _WelfareComicReaderPageState extends State<WelfareComicReaderPage> {
           ),
           child: Row(
             children: <Widget>[
-              IconButton(
-                onPressed: () => Navigator.of(context).maybePop(),
-                icon: const Icon(Icons.chevron_left, color: Colors.white),
-                tooltip: '返回',
+              FocusRing(
+                radius: BorderRadius.circular(VboxRadii.r8),
+                child: IconButton(
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: const Icon(Icons.chevron_left, color: Colors.white),
+                  tooltip: '返回',
+                ),
               ),
               Expanded(
                 child: Text(
@@ -382,15 +389,21 @@ class _WelfareComicReaderPageState extends State<WelfareComicReaderPage> {
                     ),
                   ),
                   const Spacer(),
-                  IconButton(
-                    onPressed: _scrollToTop,
-                    icon: const Icon(Icons.vertical_align_top, color: Colors.white),
-                    tooltip: '回到顶部',
+                  FocusRing(
+                    radius: BorderRadius.circular(VboxRadii.r8),
+                    child: IconButton(
+                      onPressed: _scrollToTop,
+                      icon: const Icon(Icons.vertical_align_top, color: Colors.white),
+                      tooltip: '回到顶部',
+                    ),
                   ),
-                  IconButton(
-                    onPressed: _scrollToBottom,
-                    icon: const Icon(Icons.vertical_align_bottom, color: Colors.white),
-                    tooltip: '回到底部',
+                  FocusRing(
+                    radius: BorderRadius.circular(VboxRadii.r8),
+                    child: IconButton(
+                      onPressed: _scrollToBottom,
+                      icon: const Icon(Icons.vertical_align_bottom, color: Colors.white),
+                      tooltip: '回到底部',
+                    ),
                   ),
                 ],
               ),
@@ -445,15 +458,21 @@ class _WelfareComicReaderPageState extends State<WelfareComicReaderPage> {
               ),
             ),
             const SizedBox(height: VboxSpacing.md),
-            FilledButton.tonalIcon(
-              onPressed: _load,
-              icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('重试'),
+            FocusRing(
+              radius: BorderRadius.circular(VboxRadii.r8),
+              child: FilledButton.tonalIcon(
+                onPressed: _load,
+                icon: const Icon(Icons.refresh, size: 18),
+                label: const Text('重试'),
+              ),
             ),
             const SizedBox(height: VboxSpacing.lg),
-            TextButton(
-              onPressed: () => Navigator.of(context).maybePop(),
-              child: const Text('返回', style: TextStyle(color: Colors.white70)),
+            FocusRing(
+              radius: BorderRadius.circular(VboxRadii.r8),
+              child: TextButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                child: const Text('返回', style: TextStyle(color: Colors.white70)),
+              ),
             ),
           ],
         ),
