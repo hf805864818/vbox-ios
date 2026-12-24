@@ -16,12 +16,14 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../../domain/entities/player/player.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
 import '../../ui_mode/ui_mode.dart';
+import '../input/input.dart';
 import '../remote_source/remote_source_status_bar.dart';
 
 /// 播放器顶栏。
@@ -244,7 +246,7 @@ class _IconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
+    final Widget button = IconButton(
       onPressed: onTap,
       tooltip: tooltip,
       icon: Icon(icon, size: 22, color: color),
@@ -256,6 +258,18 @@ class _IconButton extends StatelessWidget {
       style: IconButton.styleFrom(
         shape: const RoundedRectangleBorder(borderRadius: VboxRadii.button),
       ),
+    );
+    // 遥控焦点环：宿主未注入 UiFormController（单测 / 独立预览）时保持原样。
+    try {
+      Provider.of<UiFormController>(context, listen: false);
+    } catch (_) {
+      return button;
+    }
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      strokeWidth: TvFocusStyle.strokeSmall,
+      scaleOnFocus: 1.0,
+      child: button,
     );
   }
 }
