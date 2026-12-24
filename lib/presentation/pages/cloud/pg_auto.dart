@@ -26,6 +26,7 @@ import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
 import '../../widgets/vbox/vbox.dart';
+import '../../widgets/input/input.dart';
 
 /// PG 自动化设置页。
 class PgAutoPage extends StatefulWidget {
@@ -525,11 +526,12 @@ class _PgAutoPageState extends State<PgAutoPage> {
         ),
         SizedBox(
           width: 180,
-          child: TextField(
+          child: RemoteTextField(
             key: ValueKey<String>(key),
             controller: controller,
             textAlign: TextAlign.right,
             keyboardType: numeric ? TextInputType.number : TextInputType.text,
+            hintText: hint,
             inputFormatters: numeric
                 ? <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly]
                 : null,
