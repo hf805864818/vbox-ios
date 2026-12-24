@@ -12,6 +12,7 @@ import '../../../theme/tokens/colors.dart';
 import '../../../theme/tokens/radii.dart';
 import '../../../theme/tokens/spacing.dart';
 import '../../../theme/tokens/typography.dart';
+import '../../input/input.dart';
 import 'player_panel_container.dart';
 
 /// 播放内核选择面板（紧凑方块，对齐 iOS）。
@@ -47,7 +48,9 @@ class EnginePickerPanel extends StatelessWidget {
       borderRadius: BorderRadius.circular(VboxRadii.r10),
       clipBehavior: Clip.antiAlias,
       child: SingleChildScrollView(
-        child: Column(
+        child: RemoteScrollable(
+          axis: Axis.vertical,
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
@@ -55,6 +58,7 @@ class EnginePickerPanel extends StatelessWidget {
               _EngineRow(
                 label: list[i].displayName,
                 selected: list[i] == cur,
+                autofocus: i == 0 && onSelect != null,
                 onTap: onSelect == null ? null : () => onSelect!(list[i]),
               ),
               if (i != list.length - 1)
@@ -72,6 +76,7 @@ class EnginePickerPanel extends StatelessWidget {
                 ),
               ),
           ],
+          ),
         ),
       ),
     );
@@ -84,17 +89,20 @@ class _EngineRow extends StatelessWidget {
     required this.label,
     required this.selected,
     this.onTap,
+    this.autofocus = false,
   });
 
   final String label;
   final bool selected;
   final VoidCallback? onTap;
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
     final Color fg = selected ? playerPanelAccent : Colors.white70;
-    return InkWell(
+    final Widget row = InkWell(
       onTap: onTap,
+      autofocus: autofocus,
       child: Container(
         padding: const EdgeInsets.symmetric(
           horizontal: VboxSpacing.md,
@@ -125,5 +133,6 @@ class _EngineRow extends StatelessWidget {
         ),
       ),
     );
+    return maybePanelFocusRing(context, row);
   }
 }
