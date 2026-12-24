@@ -20,6 +20,7 @@ import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
 import '../../theme/vbox_haptics.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/platform_async_image.dart';
 import '../../widgets/vbox/vbox.dart';
 import 'epg_sheet.dart';
@@ -215,19 +216,24 @@ class _LiveTVPageState extends State<LiveTVPage> {
       elevation: 3,
       shape: const CircleBorder(),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: () {
+      child: FocusRing(
+        radius: BorderRadius.circular(VboxRadii.capsule),
+        strokeWidth: TvFocusStyle.strokeSmall,
+        scaleOnFocus: 1.0,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: () {
           _bumpFloating();
           _showSourceSheet();
         },
-        child: SizedBox(
+          child: SizedBox(
           width: 44,
           height: 44,
           child: Icon(
             Icons.settings_input_antenna,
             size: VboxTypography.s18,
             color: scheme.primary,
+          ),
           ),
         ),
       ),
@@ -242,25 +248,28 @@ class _LiveTVPageState extends State<LiveTVPage> {
     final LiveCategory active = _activeCategory(categories)!;
     return SizedBox(
       height: 48,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: VboxSpacing.symmetric(
-            horizontal: VboxSpacing.lg, vertical: VboxSpacing.sm),
-        itemCount: categories.length,
-        separatorBuilder: (BuildContext context, int index) =>
-            const SizedBox(width: VboxSpacing.md),
-        itemBuilder: (BuildContext context, int index) {
-          final LiveCategory c = categories[index];
-          return _CategoryCapsule(
-            category: c,
-            selected: c.tid == active.tid,
-            // E5-2 触感补点：频道分组切换 selection（对齐 iOS 分组 tab）。
-            onTap: () {
-              VboxHaptics.selection();
-              setState(() => _selectedTid = c.tid);
-            },
-          );
-        },
+      child: RemoteScrollable(
+        axis: Axis.horizontal,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: VboxSpacing.symmetric(
+              horizontal: VboxSpacing.lg, vertical: VboxSpacing.sm),
+          itemCount: categories.length,
+          separatorBuilder: (BuildContext context, int index) =>
+              const SizedBox(width: VboxSpacing.md),
+          itemBuilder: (BuildContext context, int index) {
+            final LiveCategory c = categories[index];
+            return _CategoryCapsule(
+              category: c,
+              selected: c.tid == active.tid,
+              // E5-2 触感补点：频道分组切换 selection（对齐 iOS 分组 tab）。
+              onTap: () {
+                VboxHaptics.selection();
+                setState(() => _selectedTid = c.tid);
+              },
+            );
+          },
+        ),
       ),
     );
   }
@@ -284,20 +293,22 @@ class _LiveTVPageState extends State<LiveTVPage> {
     if (channels.isEmpty) {
       return const _EmptyHint(text: '该分类暂无频道');
     }
-    return GridView.builder(
-      padding: const EdgeInsets.fromLTRB(
-          VboxSpacing.lg, VboxSpacing.sm, VboxSpacing.lg, VboxSpacing.lg),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: VboxSpacing.md,
-        crossAxisSpacing: VboxSpacing.md,
-        childAspectRatio: 16 / 11,
-      ),
-      itemCount: channels.length,
-      itemBuilder: (BuildContext context, int index) => _ChannelCard(
-        channel: channels[index],
-        onTap: () => _openChannel(channels[index]),
-        onLongPress: () => _openEpg(channels[index]),
+    return RemoteScrollable(
+      child: GridView.builder(
+        padding: const EdgeInsets.fromLTRB(
+            VboxSpacing.lg, VboxSpacing.sm, VboxSpacing.lg, VboxSpacing.lg),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          mainAxisSpacing: VboxSpacing.md,
+          crossAxisSpacing: VboxSpacing.md,
+          childAspectRatio: 16 / 11,
+        ),
+        itemCount: channels.length,
+        itemBuilder: (BuildContext context, int index) => _ChannelCard(
+          channel: channels[index],
+          onTap: () => _openChannel(channels[index]),
+          onLongPress: () => _openEpg(channels[index]),
+        ),
       ),
     );
   }
@@ -329,9 +340,13 @@ class _CategoryCapsule extends StatelessWidget {
       color: background,
       shape: const StadiumBorder(),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
+      child: FocusRing(
+        radius: BorderRadius.circular(VboxRadii.capsule),
+        strokeWidth: TvFocusStyle.strokeSmall,
+        scaleOnFocus: 1.0,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
           padding: VboxSpacing.symmetric(
               horizontal: VboxSpacing.lg, vertical: VboxSpacing.sm),
           child: Row(
@@ -368,6 +383,7 @@ class _CategoryCapsule extends StatelessWidget {
               ),
             ],
           ),
+          ),
         ),
       ),
     );
@@ -395,7 +411,9 @@ class _ChannelCard extends StatelessWidget {
       label: '直播频道 ${channel.name}',
       child: GestureDetector(
         onLongPress: onLongPress,
-        child: VboxCard(
+        child: FocusRing(
+          radius: BorderRadius.circular(VboxRadii.r12),
+          child: VboxCard(
         padding: EdgeInsets.zero,
         radius: VboxRadii.r12,
         onTap: onTap,
@@ -459,6 +477,7 @@ class _ChannelCard extends StatelessWidget {
               ),
             ),
           ],
+          ),
         ),
         ),
       ),
@@ -630,16 +649,21 @@ class _SourceSheetState extends State<_SourceSheet> {
     List<LiveSourceType> sources,
     String currentId,
   ) {
-    return ListView.separated(
-      shrinkWrap: true,
-      itemCount: sources.length,
-      separatorBuilder: (BuildContext context, int index) =>
-          const Divider(height: 1),
-      itemBuilder: (BuildContext context, int index) {
-        final LiveSourceType source = sources[index];
-        final bool selected = source.id == currentId;
-        final bool isCustom = source.isCustom;
-        return ListTile(
+    return RemoteScrollable(
+      child: ListView.separated(
+        shrinkWrap: true,
+        itemCount: sources.length,
+        separatorBuilder: (BuildContext context, int index) =>
+            const Divider(height: 1),
+        itemBuilder: (BuildContext context, int index) {
+          final LiveSourceType source = sources[index];
+          final bool selected = source.id == currentId;
+          final bool isCustom = source.isCustom;
+          return FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r8),
+            strokeWidth: TvFocusStyle.strokeSmall,
+            scaleOnFocus: 1.0,
+            child: ListTile(
           leading: Container(
             width: 36,
             height: 36,
@@ -676,9 +700,11 @@ class _SourceSheetState extends State<_SourceSheet> {
               : (selected
                   ? Icon(Icons.check_circle, color: scheme.primary)
                   : null),
-          onTap: () => Navigator.of(context).pop(source),
-        );
-      },
+            onTap: () => Navigator.of(context).pop(source),
+          ),
+          );
+        },
+      ),
     );
   }
 }
@@ -720,16 +746,19 @@ class _AddSourceDialogState extends State<_AddSourceDialog> {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          TextField(
+          RemoteTextField(
             controller: _name,
             autofocus: true,
+            hintText: '源名称',
             decoration: const InputDecoration(labelText: '源名称'),
           ),
           const SizedBox(height: 12),
-          TextField(
+          RemoteTextField(
             controller: _url,
             keyboardType: TextInputType.url,
+            textInputAction: TextInputAction.done,
             autocorrect: false,
+            hintText: 'M3U/TXT URL',
             decoration: const InputDecoration(labelText: 'M3U/TXT URL'),
           ),
         ],
