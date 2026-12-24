@@ -22,6 +22,7 @@ import '../../ui_mode/ui_mode.dart';
 import '../../widgets/adaptive/responsive_grid.dart';
 import '../../widgets/detail_page.dart';
 import '../../widgets/fall_in_card.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/platform_async_image.dart';
 import '../../widgets/skeleton_shimmer.dart';
 import '../../widgets/vbox/vbox.dart';
@@ -551,29 +552,33 @@ class _CategoryPageState extends State<CategoryPage> {
             (availWidth - spacing * (columns - 1)) / columns;
         final double cellExtent = cellWidth * 1.5 + 44;
 
-        return GridView.builder(
+        return RemoteScrollable(
+          axis: Axis.vertical,
           controller: _scroll,
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(
-              paddingH, VboxSpacing.sm, paddingH, VboxSpacing.lg),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            mainAxisSpacing: spacing,
-            crossAxisSpacing: spacing,
-            mainAxisExtent: cellExtent,
+          child: GridView.builder(
+            controller: _scroll,
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(
+                paddingH, VboxSpacing.sm, paddingH, VboxSpacing.lg),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              mainAxisSpacing: spacing,
+              crossAxisSpacing: spacing,
+              mainAxisExtent: cellExtent,
+            ),
+            itemCount: _items.length + (_loadingMore ? 1 : 0),
+            itemBuilder: (BuildContext context, int index) {
+              if (index >= _items.length) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              // 掉落回弹入场（对齐 iOS `SubjectCard.hasAppeared`）：同排卡片
+              // 自左向右逐卡错峰，滚动加载的新排即时入场。
+              return FallInCard(
+                delay: (index % columns) * 0.08,
+                child: _posterFromVod(_items[index]),
+              );
+            },
           ),
-          itemCount: _items.length + (_loadingMore ? 1 : 0),
-          itemBuilder: (BuildContext context, int index) {
-            if (index >= _items.length) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            // 掉落回弹入场（对齐 iOS `SubjectCard.hasAppeared`）：同排卡片
-            // 自左向右逐卡错峰，滚动加载的新排即时入场。
-            return FallInCard(
-              delay: (index % columns) * 0.08,
-              child: _posterFromVod(_items[index]),
-            );
-          },
         );
       },
     );
@@ -628,12 +633,15 @@ class _PosterCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return GestureDetector(
+    return FocusableTap(
       onTap: () {
         // 触感反馈（对齐 iOS `SubjectCard.hapticGenerator.selectionChanged()`）。
         VboxHaptics.selection();
         onTap?.call();
       },
+      borderRadius: VboxRadii.card,
+      semanticLabel: title,
+      scaleOnFocus: 1.03,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
