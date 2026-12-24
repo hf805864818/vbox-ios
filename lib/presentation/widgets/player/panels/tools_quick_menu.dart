@@ -18,6 +18,7 @@ import '../../../theme/tokens/spacing.dart';
 import '../../../theme/tokens/typography.dart';
 import '../../input/input.dart';
 import '../player_controls_controller.dart';
+import 'player_panel_container.dart';
 
 /// 工具快捷菜单面板（紧凑竖条，对齐 iOS `ToolsQuickMenuV2`）。
 class ToolsQuickMenuPanel extends StatelessWidget {
