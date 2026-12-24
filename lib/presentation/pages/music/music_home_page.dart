@@ -38,6 +38,7 @@ import '../../../platform/player/music_player.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/music/mini_player.dart';
 import '../../widgets/vbox/vbox.dart';
 import 'music_player_page.dart';
@@ -285,10 +286,12 @@ class _MusicHomePageState extends State<MusicHomePage> {
     final List<MusicSourceRef> sources = widget.musicSources;
     return SizedBox(
       height: 44,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: VboxSpacing.lg),
-        children: <Widget>[
+      child: RemoteScrollable(
+        axis: Axis.horizontal,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: VboxSpacing.lg),
+          children: <Widget>[
           if (sources.isEmpty)
             Center(
               child: Text(
@@ -308,7 +311,8 @@ class _MusicHomePageState extends State<MusicHomePage> {
                 ),
                 child: _sourceChip(scheme, source),
               ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -316,10 +320,14 @@ class _MusicHomePageState extends State<MusicHomePage> {
   Widget _sourceChip(ColorScheme scheme, MusicSourceRef source) {
     final bool isSelected = _vm.selectedSourceId == source.id;
     final Color accent = scheme.primary;
-    return InkWell(
-      borderRadius: BorderRadius.circular(VboxRadii.r16),
-      onTap: () => _vm.selectSource(source.id),
-      child: Container(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r16),
+      strokeWidth: TvFocusStyle.strokeSmall,
+      scaleOnFocus: 1.0,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(VboxRadii.r16),
+        onTap: () => _vm.selectSource(source.id),
+        child: Container(
         padding: const EdgeInsets.symmetric(
           horizontal: 14,
           vertical: VboxSpacing.sm,
@@ -356,6 +364,7 @@ class _MusicHomePageState extends State<MusicHomePage> {
           ],
         ),
       ),
+      ),
     );
   }
 
@@ -381,16 +390,19 @@ class _MusicHomePageState extends State<MusicHomePage> {
   Widget _platformSelector(ColorScheme scheme) {
     return SizedBox(
       height: 48,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: VboxSpacing.lg),
-        children: <Widget>[
-          for (final MusicPlatformType p in MusicPlatformType.values)
-            Padding(
-              padding: const EdgeInsets.only(right: VboxSpacing.xl),
-              child: _platformButton(scheme, p),
-            ),
-        ],
+      child: RemoteScrollable(
+        axis: Axis.horizontal,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: VboxSpacing.lg),
+          children: <Widget>[
+            for (final MusicPlatformType p in MusicPlatformType.values)
+              Padding(
+                padding: const EdgeInsets.only(right: VboxSpacing.xl),
+                child: _platformButton(scheme, p),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -398,9 +410,13 @@ class _MusicHomePageState extends State<MusicHomePage> {
   Widget _platformButton(ColorScheme scheme, MusicPlatformType platform) {
     final bool isSelected = _vm.selectedPlatform == platform;
     final Color accent = musicPlatformAccent(platform);
-    return InkWell(
-      onTap: () => _vm.selectPlatform(platform),
-      child: Padding(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      strokeWidth: TvFocusStyle.strokeSmall,
+      scaleOnFocus: 1.0,
+      child: InkWell(
+        onTap: () => _vm.selectPlatform(platform),
+        child: Padding(
         padding: const EdgeInsets.symmetric(vertical: VboxSpacing.compact),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -424,6 +440,7 @@ class _MusicHomePageState extends State<MusicHomePage> {
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -449,10 +466,14 @@ class _MusicHomePageState extends State<MusicHomePage> {
 
   Widget _contentTypeTab(ColorScheme scheme, Color accent, _MusicTab tab) {
     final bool isSelected = _vm.selectedTab == tab;
-    return InkWell(
-      borderRadius: BorderRadius.circular(VboxRadii.r10),
-      onTap: () => _vm.selectTab(tab),
-      child: Container(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r10),
+      strokeWidth: TvFocusStyle.strokeSmall,
+      scaleOnFocus: 1.0,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(VboxRadii.r10),
+        onTap: () => _vm.selectTab(tab),
+        child: Container(
         padding: const EdgeInsets.symmetric(vertical: VboxSpacing.sm),
         alignment: Alignment.center,
         decoration: BoxDecoration(
@@ -470,6 +491,7 @@ class _MusicHomePageState extends State<MusicHomePage> {
           ),
         ),
       ),
+      ),
     );
   }
 
@@ -482,25 +504,28 @@ class _MusicHomePageState extends State<MusicHomePage> {
 
     return SizedBox(
       height: 36,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: VboxSpacing.lg),
-        children: <Widget>[
-          _tagChip(scheme, accent, '全部', allSelected, () {
-            _vm.selectCategory(null);
-          }),
-          for (final PlaylistCategory cat in visible)
-            Padding(
-              padding: const EdgeInsets.only(left: VboxSpacing.compact),
-              child: _tagChip(
-                scheme,
-                accent,
-                cat.name,
-                _vm.selectedCategoryId == cat.id,
-                () => _vm.selectCategory(cat.id),
+      child: RemoteScrollable(
+        axis: Axis.horizontal,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: VboxSpacing.lg),
+          children: <Widget>[
+            _tagChip(scheme, accent, '全部', allSelected, () {
+              _vm.selectCategory(null);
+            }),
+            for (final PlaylistCategory cat in visible)
+              Padding(
+                padding: const EdgeInsets.only(left: VboxSpacing.compact),
+                child: _tagChip(
+                  scheme,
+                  accent,
+                  cat.name,
+                  _vm.selectedCategoryId == cat.id,
+                  () => _vm.selectCategory(cat.id),
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -512,10 +537,14 @@ class _MusicHomePageState extends State<MusicHomePage> {
     bool selected,
     VoidCallback onTap,
   ) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(VboxRadii.r12),
-      onTap: onTap,
-      child: Container(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r12),
+      strokeWidth: TvFocusStyle.strokeSmall,
+      scaleOnFocus: 1.0,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(VboxRadii.r12),
+        onTap: onTap,
+        child: Container(
         padding: const EdgeInsets.symmetric(
           horizontal: VboxSpacing.md,
           vertical: VboxSpacing.compact,
@@ -535,6 +564,7 @@ class _MusicHomePageState extends State<MusicHomePage> {
             color: selected ? accent : scheme.onSurface,
           ),
         ),
+      ),
       ),
     );
   }
@@ -559,7 +589,8 @@ class _MusicHomePageState extends State<MusicHomePage> {
       },
       child: RefreshIndicator(
         onRefresh: () => _vm.loadPlaylists(1),
-        child: GridView.builder(
+        child: RemoteScrollable(
+          child: GridView.builder(
           padding: const EdgeInsets.fromLTRB(
             VboxSpacing.lg,
             VboxSpacing.sm,
@@ -576,11 +607,17 @@ class _MusicHomePageState extends State<MusicHomePage> {
           itemCount: _vm.playlists.length,
           itemBuilder: (BuildContext context, int index) {
             final PlaylistItem item = _vm.playlists[index];
-            return InkWell(
-              onTap: () => _openPlaylist(item),
-              child: PlaylistCard(playlist: item),
+            return FocusRing(
+              radius: BorderRadius.circular(VboxRadii.r8),
+              strokeWidth: TvFocusStyle.strokeSmall,
+              scaleOnFocus: 1.0,
+              child: InkWell(
+                onTap: () => _openPlaylist(item),
+                child: PlaylistCard(playlist: item),
+              ),
             );
           },
+        ),
         ),
       ),
     );
@@ -596,7 +633,8 @@ class _MusicHomePageState extends State<MusicHomePage> {
 
     return RefreshIndicator(
       onRefresh: _vm.loadRankings,
-      child: ListView.separated(
+      child: RemoteScrollable(
+        child: ListView.separated(
         padding: const EdgeInsets.only(bottom: 96),
         physics: const AlwaysScrollableScrollPhysics(),
         itemCount: _vm.rankings.length,
@@ -604,11 +642,17 @@ class _MusicHomePageState extends State<MusicHomePage> {
             Divider(indent: 84, height: 1, color: scheme.outlineVariant),
         itemBuilder: (BuildContext context, int index) {
           final RankingItem item = _vm.rankings[index];
-          return InkWell(
-            onTap: () => _openRanking(item),
-            child: RankingRow(ranking: item),
+          return FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r8),
+            strokeWidth: TvFocusStyle.strokeSmall,
+            scaleOnFocus: 1.0,
+            child: InkWell(
+              onTap: () => _openRanking(item),
+              child: RankingRow(ranking: item),
+            ),
           );
         },
+      ),
       ),
     );
   }
@@ -659,11 +703,14 @@ class _MusicHomePageState extends State<MusicHomePage> {
           Icon(Icons.search, size: 16, color: scheme.onSurfaceVariant),
           const SizedBox(width: VboxSpacing.sm),
           Expanded(
-            child: TextField(
+            child: RemoteTextField(
               controller: _searchController,
               focusNode: _searchFocus,
               textInputAction: TextInputAction.search,
               autocorrect: false,
+              hintText: _vm.searchTab == _SearchTab.songs
+                  ? '搜索歌曲、歌手...'
+                  : '搜索歌单...',
               onChanged: _vm.setSearchKeyword,
               style: const TextStyle(fontSize: VboxTypography.s14),
               decoration: InputDecoration(
@@ -709,9 +756,13 @@ class _MusicHomePageState extends State<MusicHomePage> {
 
   Widget _searchTypeTab(ColorScheme scheme, Color accent, _SearchTab tab) {
     final bool isSelected = _vm.searchTab == tab;
-    return InkWell(
-      onTap: () => _vm.selectSearchTab(tab),
-      child: Padding(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      strokeWidth: TvFocusStyle.strokeSmall,
+      scaleOnFocus: 1.0,
+      child: InkWell(
+        onTap: () => _vm.selectSearchTab(tab),
+        child: Padding(
         padding: const EdgeInsets.only(bottom: VboxSpacing.xs),
         child: Column(
           children: <Widget>[
@@ -735,6 +786,7 @@ class _MusicHomePageState extends State<MusicHomePage> {
           ],
         ),
       ),
+      ),
     );
   }
 
@@ -752,7 +804,8 @@ class _MusicHomePageState extends State<MusicHomePage> {
     if (_vm.playlistSearchResults.isEmpty) {
       return _empty(scheme, Icons.layers_outlined, '未找到相关歌单');
     }
-    return GridView.builder(
+    return RemoteScrollable(
+      child: GridView.builder(
       padding: const EdgeInsets.fromLTRB(
         VboxSpacing.lg,
         VboxSpacing.sm,
@@ -768,16 +821,23 @@ class _MusicHomePageState extends State<MusicHomePage> {
       itemCount: _vm.playlistSearchResults.length,
       itemBuilder: (BuildContext context, int index) {
         final PlaylistItem item = _vm.playlistSearchResults[index];
-        return InkWell(
-          onTap: () => _openPlaylist(item),
-          child: PlaylistCard(playlist: item),
+        return FocusRing(
+          radius: BorderRadius.circular(VboxRadii.r8),
+          strokeWidth: TvFocusStyle.strokeSmall,
+          scaleOnFocus: 1.0,
+          child: InkWell(
+            onTap: () => _openPlaylist(item),
+            child: PlaylistCard(playlist: item),
+          ),
         );
       },
+      ),
     );
   }
 
   Widget _hotKeywords(ColorScheme scheme) {
-    return GridView.builder(
+    return RemoteScrollable(
+      child: GridView.builder(
       padding: VboxSpacing.page,
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 120,
@@ -813,10 +873,14 @@ class _MusicHomePageState extends State<MusicHomePage> {
           );
         }
         final String keyword = _MusicHomeViewModel.hotKeywords[index - 1];
-        return InkWell(
-          borderRadius: BorderRadius.circular(VboxRadii.r10),
-          onTap: () => _applyKeyword(keyword),
-          child: Container(
+        return FocusRing(
+          radius: BorderRadius.circular(VboxRadii.r10),
+          strokeWidth: TvFocusStyle.strokeSmall,
+          scaleOnFocus: 1.0,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(VboxRadii.r10),
+            onTap: () => _applyKeyword(keyword),
+            child: Container(
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: scheme.surfaceContainerHighest,
@@ -830,8 +894,10 @@ class _MusicHomePageState extends State<MusicHomePage> {
               ),
             ),
           ),
+          ),
         );
       },
+      ),
     );
   }
 
