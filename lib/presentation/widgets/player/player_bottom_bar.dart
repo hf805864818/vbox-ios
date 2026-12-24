@@ -77,9 +77,19 @@ class _PlayButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bool enabled = controller.onTogglePlay != null;
+    // 遥控模态：初始焦点落在「播放/暂停」按钮（而不是页面根节点），
+    // 之后方向键可正常在顶栏/进度条/底栏按钮之间移动；触摸路径 autofocus=false。
+    bool remote = false;
+    try {
+      remote = Provider.of<UiFormController>(context, listen: false).modality ==
+          InputModality.remote;
+    } catch (_) {
+      remote = false;
+    }
     return _BarButton(
       tooltip: controller.isPlaying ? '暂停' : '播放',
       onTap: enabled ? controller.togglePlay : null,
+      autofocus: remote,
       child: Icon(
         controller.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
         size: 26,
@@ -359,11 +369,15 @@ class _BarButton extends StatelessWidget {
     required this.child,
     this.tooltip,
     this.onTap,
+    this.autofocus = false,
   });
 
   final Widget child;
   final String? tooltip;
   final VoidCallback? onTap;
+
+  /// 是否自动聚焦（仅遥控模态下由 [_PlayButton] 传 true，触摸路径不变）。
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -371,6 +385,7 @@ class _BarButton extends StatelessWidget {
       message: tooltip ?? '',
       child: InkWell(
         onTap: onTap,
+        autofocus: autofocus,
         borderRadius: BorderRadius.circular(8),
         child: SizedBox(
           width: 48,
