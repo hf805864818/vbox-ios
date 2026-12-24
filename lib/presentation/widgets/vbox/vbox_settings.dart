@@ -21,6 +21,7 @@ import '../../theme/tokens/colors.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../input/input.dart';
 
 /// 设置分组（标题 + 圆角容器 + 行间 1px 分隔）。
 class VboxSettingsSection extends StatelessWidget {
@@ -122,7 +123,11 @@ class VboxSettingsRow extends StatelessWidget {
         subtitle: subtitle,
         icon: icon,
         iconColor: iconColor,
-        trailing: Switch.adaptive(value: value, onChanged: onChanged),
+        // 整行可点（OK/Enter 切换）；Switch 仅作状态展示（IgnorePointer，避免双重触发）。
+        onTap: () => onChanged(!value),
+        trailing: IgnorePointer(
+          child: Switch.adaptive(value: value, onChanged: onChanged),
+        ),
       );
 
   /// 箭头行工厂（对齐 iOS `SettingsNavigationRow`）。
@@ -224,7 +229,10 @@ class VboxSettingsRow extends StatelessWidget {
       color: p.rowBackground,
       child: onTap == null
           ? content
-          : InkWell(onTap: onTap, child: content),
+          : FocusRing(
+              radius: BorderRadius.zero,
+              child: InkWell(onTap: onTap, child: content),
+            ),
     );
   }
 }
@@ -279,16 +287,20 @@ class VboxSettingsInputRow extends StatelessWidget {
             ),
             const SizedBox(width: VboxSpacing.md),
             Expanded(
-              child: TextField(
+              // 遥控输入框：原生 TextField 外观 + remote 下主色焦点描边 /
+              // OK 进入编辑 / 提交后焦点归位（触摸路径完全等价）。
+              child: RemoteTextField(
                 controller: controller,
                 onChanged: onChanged,
                 keyboardType: keyboardType,
+                hintText: hint,
                 style: TextStyle(
                   fontSize: VboxTypography.s14,
                   color: Theme.of(context).colorScheme.onSurface,
                 ),
                 decoration: InputDecoration(
                   isDense: true,
+                  filled: false,
                   border: InputBorder.none,
                   hintText: hint,
                   hintStyle: TextStyle(
