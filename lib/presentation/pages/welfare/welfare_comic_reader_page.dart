@@ -33,6 +33,7 @@ import '../../../domain/entities/welfare/fuli_models.dart';
 import '../../../domain/services/fuli_base_service.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/platform_async_image.dart';
 import '../../widgets/vbox/vbox.dart';
 
@@ -259,9 +260,10 @@ class _WelfareComicReaderPageState extends State<WelfareComicReaderPage> {
   Widget _reader(BuildContext context) {
     return Stack(
       children: <Widget>[
-        GestureDetector(
-          onTap: _toggleBars,
-          child: ListView.builder(
+        RemoteScrollable(
+          child: GestureDetector(
+            onTap: _toggleBars,
+            child: ListView.builder(
             controller: _scroll,
             padding: EdgeInsets.zero,
             itemCount: _images.length,
@@ -274,6 +276,7 @@ class _WelfareComicReaderPageState extends State<WelfareComicReaderPage> {
               // 长按弹「保存图片」菜单（对齐 iOS contextMenu；桌面端不触发）。
               onLongPress:
                   _canSaveToAlbum ? () => _showSaveMenu(_images[index]) : null,
+            ),
             ),
           ),
         ),
