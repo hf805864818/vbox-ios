@@ -462,26 +462,30 @@ class _ShortDramaPageState extends State<ShortDramaPage> {
   Widget _buildSourceButton() {
     final ShortDramaSource? source = _selectedSource;
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      borderRadius: VboxRadii.button,
-      onTap: () => _showSourcePicker(),
-      child: Container(
-        padding: VboxSpacing.symmetric(
-            horizontal: VboxSpacing.md, vertical: VboxSpacing.sm),
-        decoration: BoxDecoration(
-          color: scheme.primary.withValues(alpha: 0.12),
-          borderRadius: VboxRadii.button,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(Icons.filter_list, size: 14, color: scheme.primary),
-            const SizedBox(width: 4),
-            Text(
-              source?.name ?? '选择源',
-              style: TextStyle(fontSize: VboxTypography.s13, color: scheme.primary),
-            ),
-          ],
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      child: InkWell(
+        borderRadius: VboxRadii.button,
+        onTap: () => _showSourcePicker(),
+        child: Container(
+          padding: VboxSpacing.symmetric(
+              horizontal: VboxSpacing.md, vertical: VboxSpacing.sm),
+          decoration: BoxDecoration(
+            color: scheme.primary.withValues(alpha: 0.12),
+            borderRadius: VboxRadii.button,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(Icons.filter_list, size: 14, color: scheme.primary),
+              const SizedBox(width: 4),
+              Text(
+                source?.name ?? '选择源',
+                style: TextStyle(
+                    fontSize: VboxTypography.s13, color: scheme.primary),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -506,21 +510,24 @@ class _ShortDramaPageState extends State<ShortDramaPage> {
   Widget _buildSourceTabs() {
     return SizedBox(
       height: 40,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
-        itemCount: _sources.length,
-        separatorBuilder: (BuildContext context, int index) =>
-            const SizedBox(width: VboxSpacing.sm),
-        itemBuilder: (BuildContext context, int index) {
-          final ShortDramaSource s = _sources[index];
-          return VboxChip(
-            label: s.displayName,
-            dense: true,
-            selected: s.id == _selectedSourceId,
-            onTap: () => _selectSource(s.id),
-          );
-        },
+      child: RemoteScrollable(
+        axis: Axis.horizontal,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
+          itemCount: _sources.length,
+          separatorBuilder: (BuildContext context, int index) =>
+              const SizedBox(width: VboxSpacing.sm),
+          itemBuilder: (BuildContext context, int index) {
+            final ShortDramaSource s = _sources[index];
+            return VboxChip(
+              label: s.displayName,
+              dense: true,
+              selected: s.id == _selectedSourceId,
+              onTap: () => _selectSource(s.id),
+            );
+          },
+        ),
       ),
     );
   }
@@ -561,17 +568,20 @@ class _ShortDramaPageState extends State<ShortDramaPage> {
     if (_searchResults.isEmpty) {
       return const _EmptyHint(text: '没有找到相关短剧\n换个关键词试试');
     }
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(vertical: VboxSpacing.sm),
-      itemCount: _searchResults.length,
-      itemBuilder: (BuildContext context, int index) {
-        final VodItem vod = _searchResults[index];
-        return _DramaListRow(
-          vod: vod,
-          sourceName: _selectedSource?.name,
-          onTap: () => _openDetail(vod),
-        );
-      },
+    return RemoteScrollable(
+      axis: Axis.vertical,
+      child: ListView.builder(
+        padding: const EdgeInsets.symmetric(vertical: VboxSpacing.sm),
+        itemCount: _searchResults.length,
+        itemBuilder: (BuildContext context, int index) {
+          final VodItem vod = _searchResults[index];
+          return _DramaListRow(
+            vod: vod,
+            sourceName: _selectedSource?.name,
+            onTap: () => _openDetail(vod),
+          );
+        },
+      ),
     );
   }
 
@@ -787,53 +797,57 @@ class _DramaListRow extends StatelessWidget {
       if (vod.vodRemarks?.isNotEmpty ?? false) vod.vodRemarks,
     ].join(' · ');
 
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: VboxSpacing.symmetric(
-            horizontal: VboxSpacing.lg, vertical: VboxSpacing.sm),
-        child: Row(
-          children: <Widget>[
-            ClipRRect(
-              borderRadius: VboxRadii.button,
-              child: SizedBox(
-                width: 68,
-                height: 92,
-                child: PlatformAsyncImage(url: vod.vodPic, fit: BoxFit.cover),
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: VboxSpacing.symmetric(
+              horizontal: VboxSpacing.lg, vertical: VboxSpacing.sm),
+          child: Row(
+            children: <Widget>[
+              ClipRRect(
+                borderRadius: VboxRadii.button,
+                child: SizedBox(
+                  width: 68,
+                  height: 92,
+                  child:
+                      PlatformAsyncImage(url: vod.vodPic, fit: BoxFit.cover),
+                ),
               ),
-            ),
-            const SizedBox(width: VboxSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    vod.vodName,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: VboxTypography.s14,
-                      fontWeight: FontWeight.w500,
-                      color: scheme.onSurface,
-                    ),
-                  ),
-                  if (subtitle.isNotEmpty) ...<Widget>[
-                    const SizedBox(height: VboxSpacing.xs),
+              const SizedBox(width: VboxSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
                     Text(
-                      subtitle,
-                      maxLines: 1,
+                      vod.vodName,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: VboxTypography.s11,
-                        color: scheme.onSurfaceVariant,
+                        fontSize: VboxTypography.s14,
+                        fontWeight: FontWeight.w500,
+                        color: scheme.onSurface,
                       ),
                     ),
+                    if (subtitle.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: VboxSpacing.xs),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: VboxTypography.s11,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-            Icon(Icons.chevron_right, color: scheme.outline),
-          ],
+              Icon(Icons.chevron_right, color: scheme.outline),
+            ],
+          ),
         ),
       ),
     );
@@ -855,19 +869,27 @@ class _SourcePickerSheet extends StatelessWidget {
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * 0.7,
         ),
-        child: ListView.builder(
-          shrinkWrap: true,
-          itemCount: sources.length,
-          itemBuilder: (BuildContext context, int index) {
-            final ShortDramaSource s = sources[index];
-            final bool selected = s.id == selectedId;
-            return ListTile(
-              title: Text(s.displayName),
-              trailing: selected ? Icon(Icons.check, color: scheme.primary) : null,
-              selected: selected,
-              onTap: () => Navigator.of(context).pop(s),
-            );
-          },
+        child: RemoteScrollable(
+          axis: Axis.vertical,
+          child: ListView.builder(
+            shrinkWrap: true,
+            itemCount: sources.length,
+            itemBuilder: (BuildContext context, int index) {
+              final ShortDramaSource s = sources[index];
+              final bool selected = s.id == selectedId;
+              return FocusRing(
+                radius: BorderRadius.circular(VboxRadii.r8),
+                child: ListTile(
+                  title: Text(s.displayName),
+                  trailing: selected
+                      ? Icon(Icons.check, color: scheme.primary)
+                      : null,
+                  selected: selected,
+                  onTap: () => Navigator.of(context).pop(s),
+                ),
+              );
+            },
+          ),
         ),
       ),
     );
