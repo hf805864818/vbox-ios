@@ -21,6 +21,7 @@ import '../../theme/tokens/colors.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../input/input.dart';
 
 /// 登录弹窗内容（可作为底部抽屉 / 居中弹窗的主体，不含模态壳）。
 ///
@@ -101,8 +102,9 @@ class _VboxLoginSheetState extends State<VboxLoginSheet> {
         // 通用键盘避让（直接调用本 sheet 的宿主也能不被输入法遮住密码框）；
         // 已在 showModalBottomSheet builder 处理时此处 bottom=0 无副作用。
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-        child: SingleChildScrollView(
-        child: Column(
+        child: RemoteScrollable(
+          child: SingleChildScrollView(
+          child: Column(
           children: <Widget>[
             const SizedBox(height: VboxSpacing.md),
             _headerIcon(),
@@ -158,12 +160,17 @@ class _VboxLoginSheetState extends State<VboxLoginSheet> {
                       hintColor: secondary,
                       obscure: !_showPassword,
                     ),
-                    trailing: InkWell(
+                    trailing: FocusRing(
+                      radius: BorderRadius.circular(VboxRadii.r8),
+                      strokeWidth: TvFocusStyle.strokeSmall,
+                      scaleOnFocus: 1.0,
+                      child: InkWell(
                       onTap: () => setState(() => _showPassword = !_showPassword),
                       child: Icon(
                         _showPassword ? Icons.visibility : Icons.visibility_off,
                         size: VboxTypography.s16,
                         color: secondary,
+                      ),
                       ),
                     ),
                   ),
@@ -203,7 +210,11 @@ class _VboxLoginSheetState extends State<VboxLoginSheet> {
                   const SizedBox(height: VboxSpacing.lg),
                   _parentPill(inputBg, secondary),
                   const SizedBox(height: VboxSpacing.compact),
-                  TextButton(
+                  FocusRing(
+                    radius: BorderRadius.circular(VboxRadii.r8),
+                    strokeWidth: TvFocusStyle.strokeSmall,
+                    scaleOnFocus: 1.0,
+                    child: TextButton(
                     onPressed: widget.onCancel,
                     style: TextButton.styleFrom(
                       foregroundColor: secondary,
@@ -218,6 +229,7 @@ class _VboxLoginSheetState extends State<VboxLoginSheet> {
                       '取消',
                       style: TextStyle(fontSize: VboxTypography.s15),
                     ),
+                    ),
                   ),
                 ],
               ),
@@ -225,7 +237,8 @@ class _VboxLoginSheetState extends State<VboxLoginSheet> {
             const SizedBox(height: VboxSpacing.xl),
           ],
         ),
-      ),
+        ),
+        ),
       ),
     );
   }
@@ -314,11 +327,12 @@ class _VboxLoginSheetState extends State<VboxLoginSheet> {
     required Color hintColor,
     bool obscure = false,
   }) {
-    return TextField(
+    return RemoteTextField(
       controller: controller,
       obscureText: obscure,
       autocorrect: false,
       enableSuggestions: false,
+      hintText: hint,
       style: TextStyle(fontSize: VboxTypography.s16, color: textColor),
       decoration: InputDecoration(
         isDense: true,
@@ -340,10 +354,12 @@ class _VboxLoginSheetState extends State<VboxLoginSheet> {
           opacity: disabled ? 0.6 : 1.0,
           child: Material(
             color: Colors.transparent,
-            child: InkWell(
-              onTap: disabled ? null : widget.onSubmit,
-              borderRadius: BorderRadius.circular(VboxRadii.r14),
-              child: Container(
+            child: FocusRing(
+              radius: BorderRadius.circular(VboxRadii.r14),
+              child: InkWell(
+                onTap: disabled ? null : widget.onSubmit,
+                borderRadius: BorderRadius.circular(VboxRadii.r14),
+                child: Container(
                 height: 50,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
@@ -378,6 +394,7 @@ class _VboxLoginSheetState extends State<VboxLoginSheet> {
                           color: Colors.white,
                         ),
                       ),
+                ),
               ),
             ),
           ),
