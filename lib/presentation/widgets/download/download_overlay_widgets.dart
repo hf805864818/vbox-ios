@@ -898,18 +898,28 @@ class _ProgressRow extends StatelessWidget {
         const SizedBox(width: VboxSpacing.sm),
         // 暂停 / 继续按钮
         if (isDownloading)
-          IconButton(
-            onPressed: () => manager.pause(record.id ?? 0),
-            icon: const Icon(Icons.pause_circle_filled,
-                size: 22, color: Colors.orange),
-            tooltip: '暂停',
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r20),
+            strokeWidth: TvFocusStyle.strokeSmall,
+            scaleOnFocus: 1.0,
+            child: IconButton(
+              onPressed: () => manager.pause(record.id ?? 0),
+              icon: const Icon(Icons.pause_circle_filled,
+                  size: 22, color: Colors.orange),
+              tooltip: '暂停',
+            ),
           )
         else if (isPaused)
-          IconButton(
-            onPressed: () => manager.resume(record.id ?? 0),
-            icon: const Icon(Icons.play_circle_filled,
-                size: 22, color: Colors.blue),
-            tooltip: '继续',
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r20),
+            strokeWidth: TvFocusStyle.strokeSmall,
+            scaleOnFocus: 1.0,
+            child: IconButton(
+              onPressed: () => manager.resume(record.id ?? 0),
+              icon: const Icon(Icons.play_circle_filled,
+                  size: 22, color: Colors.blue),
+              tooltip: '继续',
+            ),
           ),
       ],
     );
@@ -997,34 +1007,54 @@ class _CompletedRow extends StatelessWidget {
           ),
         ),
         // 播放（对齐 iOS 完成行首位动作：createLocalVodItem → 原播放器）。
-        IconButton(
-          onPressed: canOpen ? () => _playLocal(context) : null,
-          icon: const Icon(
-            Icons.play_circle_fill,
-            size: 20,
-            color: Colors.green,
+        FocusRing(
+          radius: BorderRadius.circular(VboxRadii.r20),
+          strokeWidth: TvFocusStyle.strokeSmall,
+          scaleOnFocus: 1.0,
+          child: IconButton(
+            onPressed: canOpen ? () => _playLocal(context) : null,
+            icon: const Icon(
+              Icons.play_circle_fill,
+              size: 20,
+              color: Colors.green,
+            ),
+            tooltip: '播放',
           ),
-          tooltip: '播放',
         ),
         // 保存到文件（对齐 iOS `UIDocumentPicker` 导出语义，经系统分享面板）。
-        IconButton(
-          onPressed: canOpen ? () => _exportFile(context) : null,
-          icon: Icon(Icons.ios_share_rounded, size: 18, color: scheme.outline),
-          tooltip: '保存到文件',
+        FocusRing(
+          radius: BorderRadius.circular(VboxRadii.r20),
+          strokeWidth: TvFocusStyle.strokeSmall,
+          scaleOnFocus: 1.0,
+          child: IconButton(
+            onPressed: canOpen ? () => _exportFile(context) : null,
+            icon: Icon(Icons.ios_share_rounded, size: 18, color: scheme.outline),
+            tooltip: '保存到文件',
+          ),
         ),
         // E1-1：保存到相册（仅 Android；对齐 iOS 完成行三动作排布，桌面
         // 无系统相册概念走 share 导出，登记）。
         if (GallerySaver.isSupported)
-          IconButton(
-            onPressed: canOpen ? () => _saveToGallery(context) : null,
-            icon: Icon(Icons.photo_library_outlined,
-                size: 20, color: scheme.outline),
-            tooltip: '保存到相册',
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r20),
+            strokeWidth: TvFocusStyle.strokeSmall,
+            scaleOnFocus: 1.0,
+            child: IconButton(
+              onPressed: canOpen ? () => _saveToGallery(context) : null,
+              icon: Icon(Icons.photo_library_outlined,
+                  size: 20, color: scheme.outline),
+              tooltip: '保存到相册',
+            ),
           ),
-        IconButton(
-          onPressed: () => manager.deleteRecord(record.id ?? 0),
-          icon: Icon(Icons.delete, size: 20, color: scheme.outline),
-          tooltip: '删除',
+        FocusRing(
+          radius: BorderRadius.circular(VboxRadii.r20),
+          strokeWidth: TvFocusStyle.strokeSmall,
+          scaleOnFocus: 1.0,
+          child: IconButton(
+            onPressed: () => manager.deleteRecord(record.id ?? 0),
+            icon: Icon(Icons.delete, size: 20, color: scheme.outline),
+            tooltip: '删除',
+          ),
         ),
       ],
     );
@@ -1131,15 +1161,25 @@ class _FailedRow extends StatelessWidget {
             ],
           ),
         ),
-        IconButton(
-          onPressed: () => manager.retry(record.id ?? 0),
-          icon: const Icon(Icons.refresh, size: 18, color: Colors.blue),
-          tooltip: '重试',
+        FocusRing(
+          radius: BorderRadius.circular(VboxRadii.r20),
+          strokeWidth: TvFocusStyle.strokeSmall,
+          scaleOnFocus: 1.0,
+          child: IconButton(
+            onPressed: () => manager.retry(record.id ?? 0),
+            icon: const Icon(Icons.refresh, size: 18, color: Colors.blue),
+            tooltip: '重试',
+          ),
         ),
-        IconButton(
-          onPressed: () => manager.deleteRecord(record.id ?? 0),
-          icon: const Icon(Icons.delete, size: 18, color: Colors.red),
-          tooltip: '删除',
+        FocusRing(
+          radius: BorderRadius.circular(VboxRadii.r20),
+          strokeWidth: TvFocusStyle.strokeSmall,
+          scaleOnFocus: 1.0,
+          child: IconButton(
+            onPressed: () => manager.deleteRecord(record.id ?? 0),
+            icon: const Icon(Icons.delete, size: 18, color: Colors.red),
+            tooltip: '删除',
+          ),
         ),
       ],
     );
