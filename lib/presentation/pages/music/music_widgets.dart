@@ -29,6 +29,7 @@ import '../../theme/tokens/colors.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/music/mini_player.dart';
 import '../../widgets/platform_async_image.dart';
 import '../../widgets/vbox/vbox.dart';
@@ -265,9 +266,13 @@ class PlaylistSongRow extends StatelessWidget {
     final String? album = song.album;
     final int? duration = song.duration;
 
-    return InkWell(
-      onTap: onPlay,
-      child: Padding(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      strokeWidth: TvFocusStyle.strokeSmall,
+      scaleOnFocus: 1.0,
+      child: InkWell(
+        onTap: onPlay,
+        child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: VboxSpacing.lg,
           vertical: VboxSpacing.compact,
@@ -384,6 +389,7 @@ class PlaylistSongRow extends StatelessWidget {
           ],
         ),
       ),
+      ),
     );
   }
 }
@@ -421,9 +427,13 @@ class MusicRow extends StatelessWidget {
     final MusicPlatformType? platform = MusicPlatformType.fromId(song.platform);
     final int? duration = song.duration;
 
-    return InkWell(
-      onTap: onPlay,
-      child: Padding(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      strokeWidth: TvFocusStyle.strokeSmall,
+      scaleOnFocus: 1.0,
+      child: InkWell(
+        onTap: onPlay,
+        child: Padding(
         padding: const EdgeInsets.symmetric(vertical: VboxSpacing.xs),
         child: Row(
           children: <Widget>[
@@ -519,6 +529,7 @@ class MusicRow extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -698,10 +709,15 @@ class _PlaylistDetailBodyState extends State<_PlaylistDetailBody> {
         ),
         actions: <Widget>[
           if (songs.isNotEmpty)
-            IconButton(
-              tooltip: '播放全部',
-              onPressed: _playAll,
-              icon: Icon(Icons.play_arrow, color: accent),
+            FocusRing(
+              radius: BorderRadius.circular(VboxRadii.r20),
+              strokeWidth: TvFocusStyle.strokeSmall,
+              scaleOnFocus: 1.0,
+              child: IconButton(
+                tooltip: '播放全部',
+                onPressed: _playAll,
+                icon: Icon(Icons.play_arrow, color: accent),
+              ),
             ),
         ],
       ),
@@ -710,9 +726,10 @@ class _PlaylistDetailBodyState extends State<_PlaylistDetailBody> {
           Column(
             children: <Widget>[
               Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.only(bottom: 96),
-                  child: Column(
+                child: RemoteScrollable(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.only(bottom: 96),
+                    child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       _header(scheme),
@@ -736,6 +753,7 @@ class _PlaylistDetailBodyState extends State<_PlaylistDetailBody> {
                           ),
                         ],
                     ],
+                    ),
                   ),
                 ),
               ),
@@ -871,9 +889,13 @@ class _PlaylistDetailBodyState extends State<_PlaylistDetailBody> {
 
   Widget _playAllBar(ColorScheme scheme, Color accent) {
     final List<PlaylistSong> songs = _detail.songs;
-    return InkWell(
-      onTap: _playAll,
-      child: Padding(
+    return FocusRing(
+      radius: BorderRadius.circular(VboxRadii.r8),
+      strokeWidth: TvFocusStyle.strokeSmall,
+      scaleOnFocus: 1.0,
+      child: InkWell(
+        onTap: _playAll,
+        child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: VboxSpacing.lg,
           vertical: VboxSpacing.segmentVertical,
@@ -903,6 +925,7 @@ class _PlaylistDetailBodyState extends State<_PlaylistDetailBody> {
             const Spacer(),
           ],
         ),
+      ),
       ),
     );
   }
