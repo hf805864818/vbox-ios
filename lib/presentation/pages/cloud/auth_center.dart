@@ -18,6 +18,7 @@ import '../../../platform/node/node_runtime_manager.dart' as node;
 import '../../../platform/player/pan_player.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import 'cloud_drive_auth_controller.dart';
 import 'cloud_drive_widgets.dart';
 import 'emby_account_card.dart';
@@ -105,9 +106,13 @@ class _CloudDriveAuthCenterPageState extends State<CloudDriveAuthCenterPage> {
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
         title: Text('${type.displayName} 分享文件'),
-        content: TextField(
+        content: RemoteTextField(
           controller: input,
           autofocus: true,
+          hintText: '粘贴分享链接',
+          keyboardType: TextInputType.url,
+          textInputAction: TextInputAction.done,
+          actionHint: '完成',
           decoration: const InputDecoration(hintText: '粘贴分享链接'),
         ),
         actions: <Widget>[
