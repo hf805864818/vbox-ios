@@ -102,10 +102,8 @@ class RemoteScrollable extends StatelessWidget {
     if (controller != null && controller!.hasClients) {
       pos = controller!.positions.isEmpty ? null : controller!.positions.first;
     }
-    if (pos == null) {
-      pos = _firstPositionInSubtree(context) ??
-          Scrollable.maybeOf(focusCtx)?.position;
-    }
+    pos ??= _firstPositionInSubtree(context) ??
+        Scrollable.maybeOf(focusCtx)?.position;
     if (pos == null) return KeyEventResult.ignored;
 
     // 几何邻居探测：在当前焦点所在的最近的 FocusTraversalGroup scope 里找
@@ -150,7 +148,7 @@ class RemoteScrollable extends StatelessWidget {
 
   /// 焦点是否在文本输入控件上（EditableText / TextField 内部节点）。
   static bool _isEditingText(BuildContext focusCtx) {
-    final Widget? w = focusCtx.widget;
+    final Widget w = focusCtx.widget;
     if (w is EditableText) return true;
     bool editing = false;
     focusCtx.visitAncestorElements((Element element) {
@@ -171,7 +169,7 @@ class RemoteScrollable extends StatelessWidget {
       if (found != null) return;
       final Widget w = element.widget;
       if (w is Scrollable) {
-        final State? st = (element as StatefulElement).state;
+        final State st = (element as StatefulElement).state;
         if (st is ScrollableState && st.position.hasViewportDimension) {
           found = st.position;
           return;
