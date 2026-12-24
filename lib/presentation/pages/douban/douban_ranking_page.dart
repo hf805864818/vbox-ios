@@ -17,6 +17,7 @@ import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
 import '../../widgets/platform_async_image.dart';
 import '../../widgets/vbox/vbox.dart';
+import '../../widgets/input/input.dart';
 import '../search/search_page.dart';
 import 'douban_widgets.dart';
 
@@ -79,21 +80,27 @@ class _DoubanRankingPageState extends State<DoubanRankingPage> {
   }
 
   Widget _buildCategoryPills() {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
-      child: Row(
+    return RemoteScrollable(
+      axis: Axis.horizontal,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
+        child: Row(
         children: <Widget>[
           for (int i = 0; i < DoubanChartCategory.all.length; i++) ...<Widget>[
             if (i > 0) const SizedBox(width: VboxSpacing.sm),
-            VboxChip(
-              label: DoubanChartCategory.all[i].name,
-              dense: true,
-              selected: DoubanChartCategory.all[i].typeId == _category.typeId,
-              onTap: () => _selectCategory(DoubanChartCategory.all[i]),
+            FocusRing(
+              radius: BorderRadius.circular(VboxRadii.r16),
+              child: VboxChip(
+                label: DoubanChartCategory.all[i].name,
+                dense: true,
+                selected: DoubanChartCategory.all[i].typeId == _category.typeId,
+                onTap: () => _selectCategory(DoubanChartCategory.all[i]),
+              ),
             ),
           ],
         ],
+      ),
       ),
     );
   }
@@ -107,12 +114,15 @@ class _DoubanRankingPageState extends State<DoubanRankingPage> {
     if (_items.isEmpty) {
       return const DoubanEmptyHint(text: '该榜单暂无内容\n切换分类试试');
     }
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(vertical: VboxSpacing.sm),
-      itemCount: _items.length,
-      itemBuilder: (BuildContext context, int index) => _RankRow(
-        item: _items[index],
-        onTap: () => _openSubject(_items[index]),
+    return RemoteScrollable(
+      axis: Axis.vertical,
+      child: ListView.builder(
+        padding: const EdgeInsets.symmetric(vertical: VboxSpacing.sm),
+        itemCount: _items.length,
+        itemBuilder: (BuildContext context, int index) => _RankRow(
+          item: _items[index],
+          onTap: () => _openSubject(_items[index]),
+        ),
       ),
     );
   }
@@ -150,10 +160,12 @@ class _RankRow extends StatelessWidget {
         horizontal: VboxSpacing.lg,
         vertical: VboxSpacing.sm,
       ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: VboxRadii.button,
-        child: Row(
+      child: FocusRing(
+        radius: VboxRadii.button,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: VboxRadii.button,
+          child: Row(
         children: <Widget>[
           SizedBox(
             width: 28,
@@ -217,6 +229,7 @@ class _RankRow extends StatelessWidget {
           ],
         ],
         ),
+      ),
       ),
     );
   }
