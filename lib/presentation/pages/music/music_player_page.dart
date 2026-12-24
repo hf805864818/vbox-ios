@@ -33,6 +33,7 @@ import '../../theme/tokens/colors.dart';
 import '../../theme/tokens/radii.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/music/music_queue_sheet.dart';
 import '../../widgets/platform_async_image.dart';
 
@@ -115,8 +116,9 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
                     children: <Widget>[
                       _topBar(accent),
                       Expanded(
-                        child: SingleChildScrollView(
-                          child: Column(
+                        child: RemoteScrollable(
+                          child: SingleChildScrollView(
+                            child: Column(
                             children: <Widget>[
                               const SizedBox(height: VboxSpacing.xl),
                               _artwork(song, accent),
@@ -133,6 +135,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
                               _lyricSection(accent),
                               const SizedBox(height: VboxSpacing.xl),
                             ],
+                            ),
                           ),
                         ),
                       ),
@@ -212,11 +215,16 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
                 color: Colors.white.withValues(alpha: 0.7)),
           ),
           const Spacer(),
-          IconButton(
-            key: const ValueKey<String>('music_full_repeat'),
-            onPressed: _player.cycleRepeatMode,
-            icon:
-                Icon(_repeatIcon(_player.repeatMode), size: 20, color: accent),
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r20),
+            strokeWidth: TvFocusStyle.strokeSmall,
+            scaleOnFocus: 1.0,
+            child: IconButton(
+              key: const ValueKey<String>('music_full_repeat'),
+              onPressed: _player.cycleRepeatMode,
+              icon:
+                  Icon(_repeatIcon(_player.repeatMode), size: 20, color: accent),
+            ),
           ),
         ],
       ),
@@ -306,7 +314,11 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
               overlayColor: Colors.white.withValues(alpha: 0.15),
               trackHeight: 3,
             ),
-            child: Slider(
+            child: FocusRing(
+              radius: BorderRadius.circular(VboxRadii.r8),
+              strokeWidth: TvFocusStyle.strokeSmall,
+              scaleOnFocus: 1.0,
+              child: Slider(
               value: value,
               max: total,
               onChangeStart: (double v) => setState(() {
@@ -318,6 +330,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
                 await _player.seek(Duration(milliseconds: v.round()));
                 if (mounted) setState(() => _isSeeking = false);
               },
+              ),
             ),
           ),
           Padding(
@@ -363,12 +376,17 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
         Semantics(
           button: true,
           label: '上一首',
-          child: IconButton(
+          child: FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r20),
+            strokeWidth: TvFocusStyle.strokeSmall,
+            scaleOnFocus: 1.0,
+            child: IconButton(
             key: const ValueKey<String>('music_full_prev'),
             onPressed: _player.canSkip ? _player.playPrevious : null,
             icon: Icon(Icons.fast_rewind,
                 size: 32,
                 color: _player.canSkip ? Colors.white : Colors.white38),
+            ),
           ),
         ),
         const SizedBox(width: VboxSpacing.xxl),
@@ -376,7 +394,11 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
         Semantics(
           button: true,
           label: _player.isLoading ? '加载中' : (_player.isPlaying ? '暂停' : '播放'),
-          child: IconButton(
+          child: FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r20),
+            strokeWidth: TvFocusStyle.strokeSmall,
+            scaleOnFocus: 1.0,
+            child: IconButton(
             key: const ValueKey<String>('music_full_play_pause'),
             onPressed: song == null ? null : _player.togglePlayPause,
             icon: Icon(
@@ -386,6 +408,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
               size: 44,
               color: Colors.white,
             ),
+            ),
           ),
         ),
         const SizedBox(width: VboxSpacing.xxl),
@@ -393,12 +416,17 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
         Semantics(
           button: true,
           label: '下一首',
-          child: IconButton(
+          child: FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r20),
+            strokeWidth: TvFocusStyle.strokeSmall,
+            scaleOnFocus: 1.0,
+            child: IconButton(
             key: const ValueKey<String>('music_full_next'),
             onPressed: _player.canSkip ? _player.playNext : null,
             icon: Icon(Icons.fast_forward,
                 size: 32,
                 color: _player.canSkip ? Colors.white : Colors.white38),
+            ),
           ),
         ),
       ],
@@ -521,7 +549,8 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
     final int active = _activeLyricIndex;
     return SizedBox(
       height: height,
-      child: ListView.builder(
+      child: RemoteScrollable(
+        child: ListView.builder(
         padding: const EdgeInsets.symmetric(vertical: VboxSpacing.sm),
         itemCount: _lyricLines.length,
         itemBuilder: (BuildContext context, int index) {
@@ -539,6 +568,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
             ),
           );
         },
+        ),
       ),
     );
   }
