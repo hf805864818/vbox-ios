@@ -52,6 +52,8 @@ class CmsV10Video {
     this.area = '',
     this.typeName = '',
     this.playUrl = '',
+    this.actor = '',
+    this.director = '',
   });
 
   /// 影片 ID。
@@ -78,6 +80,12 @@ class CmsV10Video {
   /// 原始播放地址串（详情接口返回；格式见 [parseCmsPlayUrl]）。
   final String playUrl;
 
+  /// 主演（`vod_actor`，完整列表/详情接口返回；同类推荐打分用）。
+  final String actor;
+
+  /// 导演（`vod_director`）。
+  final String director;
+
   /// 从 JSON 构造（封面按站点 host 归一）。
   factory CmsV10Video.fromJson(Map<String, Object?> j, String host) => CmsV10Video(
         vodId: JsonUtils.pickStringOr(j, 'vod_id', ''),
@@ -88,6 +96,8 @@ class CmsV10Video {
         area: JsonUtils.pickStringOr(j, 'vod_area', ''),
         typeName: JsonUtils.pickStringOr(j, 'type_name', ''),
         playUrl: JsonUtils.pickStringOr(j, 'vod_play_url', ''),
+        actor: JsonUtils.pickStringOr(j, 'vod_actor', ''),
+        director: JsonUtils.pickStringOr(j, 'vod_director', ''),
       );
 
   @override
