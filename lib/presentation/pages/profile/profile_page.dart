@@ -1,4 +1,4 @@
-﻿/// 「个人中心（我的）」页面（批次 A8 + I-01 + I-02）。
+/// 「个人中心（我的）」页面（批次 A8 + I-01 + I-02）。
 ///
 /// 唯一真相源：iOS `ProfileView.swift`
 ///   · L106-L244（`body`：ZStack 顶栏 + 三段内容 + 各 sheet）；
@@ -85,28 +85,30 @@ class ProfilePage extends StatelessWidget {
     final SessionController session = context.watch<SessionController>();
 
     return Scaffold(
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          VboxSpacing.lg,
-          VboxSpacing.xl,
-          VboxSpacing.lg,
-          // 底部预留悬浮 TabBar 空间（约 100）。
-          VboxSpacing.xxxl * 3 + VboxSpacing.xs,
-        ),
-        children: <Widget>[
-          _topBar(context, scheme, session),
-          const SizedBox(height: VboxSpacing.xl),
-          _header(context, scheme, session),
-          const SizedBox(height: VboxSpacing.xxl),
-          _historyHeader(context, scheme),
-          const SizedBox(height: VboxSpacing.md),
-          const _WatchHistorySection(
-            posterWidth: _posterWidth,
-            posterHeight: _posterHeight,
+      body: RemoteScrollable(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(
+            VboxSpacing.lg,
+            VboxSpacing.xl,
+            VboxSpacing.lg,
+            // 底部预留悬浮 TabBar 空间（约 100）。
+            VboxSpacing.xxxl * 3 + VboxSpacing.xs,
           ),
-          const SizedBox(height: VboxSpacing.xxl),
-          _featureGrid(context, session),
-        ],
+          children: <Widget>[
+            _topBar(context, scheme, session),
+            const SizedBox(height: VboxSpacing.xl),
+            _header(context, scheme, session),
+            const SizedBox(height: VboxSpacing.xxl),
+            _historyHeader(context, scheme),
+            const SizedBox(height: VboxSpacing.md),
+            const _WatchHistorySection(
+              posterWidth: _posterWidth,
+              posterHeight: _posterHeight,
+            ),
+            const SizedBox(height: VboxSpacing.xxl),
+            _featureGrid(context, session),
+          ],
+        ),
       ),
     );
   }
@@ -650,9 +652,10 @@ class _RenameDialogState extends State<_RenameDialog> {
           child: const Text('保存'),
         ),
       ],
-      child: TextField(
+      child: RemoteTextField(
         controller: _controller,
         autofocus: true,
+        hintText: '请输入新的用户名',
         decoration: const InputDecoration(hintText: '请输入新的用户名'),
       ),
     );
@@ -718,15 +721,18 @@ class _WatchHistorySectionState extends State<_WatchHistorySection>
         style: TextStyle(fontSize: VboxTypography.s14, color: scheme.outline),
       );
     }
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: <Widget>[
-          for (int i = 0; i < items.length; i++) ...<Widget>[
-            if (i > 0) const SizedBox(width: VboxSpacing.md),
-            _poster(scheme, items[i]),
+    return RemoteScrollable(
+      axis: Axis.horizontal,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: <Widget>[
+            for (int i = 0; i < items.length; i++) ...<Widget>[
+              if (i > 0) const SizedBox(width: VboxSpacing.md),
+              _poster(scheme, items[i]),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
