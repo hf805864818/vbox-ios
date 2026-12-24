@@ -11,6 +11,7 @@ import '../../../domain/entities/one_platform/one_platform.dart';
 import '../../../domain/entities/player/player.dart';
 import '../../theme/tokens/spacing.dart';
 import '../../theme/tokens/typography.dart';
+import '../../widgets/input/input.dart';
 import '../../widgets/platform_async_image.dart';
 import '../player/player_page.dart';
 import 'one_platform_controller.dart';
@@ -138,7 +139,9 @@ class _OnePlatformVideoDetailPageState
     final OneVideoDetail? detail = _detail;
     return Scaffold(
       appBar: AppBar(title: const Text('视频详情')),
-      body: ListView(
+      body: RemoteScrollable(
+        axis: Axis.vertical,
+        child: ListView(
         padding: const EdgeInsets.only(bottom: VboxSpacing.xxl),
         children: <Widget>[
           _cover(scheme),
@@ -224,6 +227,7 @@ class _OnePlatformVideoDetailPageState
           ),
         ],
       ),
+      ),
     );
   }
 
@@ -231,8 +235,11 @@ class _OnePlatformVideoDetailPageState
     final String coverUrl = widget.controller.imageURL(widget.video.cover);
     return AspectRatio(
       aspectRatio: 16 / 9,
-      child: GestureDetector(
+      child: FocusableTap(
         onTap: _play,
+        borderRadius: BorderRadius.circular(VboxRadii.card),
+        semanticLabel: '播放',
+        scaleOnFocus: 1.03,
         child: Stack(
           fit: StackFit.expand,
           children: <Widget>[
