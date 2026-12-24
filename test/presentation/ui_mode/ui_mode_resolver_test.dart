@@ -17,6 +17,7 @@ class _FakeSystemBridge implements SystemBridge {
   _FakeSystemBridge({this.isTelevision = false});
 
   bool isTelevision;
+  bool isTvConfig = false;
   bool hasLeanback = false;
   bool hasTouch = true;
   final List<String> calls = <String>[];
@@ -25,6 +26,12 @@ class _FakeSystemBridge implements SystemBridge {
   Future<bool> getUiModeType() async {
     calls.add('getUiModeType');
     return isTelevision;
+  }
+
+  @override
+  Future<bool> isTelevisionConfig() async {
+    calls.add('isTelevisionConfig');
+    return isTvConfig;
   }
 
   @override
@@ -308,7 +315,8 @@ void main() {
       final UiFormController c = UiFormController();
       await c.resolveWithBridge(bridge, platform: _android);
 
-      expect(bridge.calls, <String>['getUiModeType', 'hasLeanbackFeature', 'hasTouchscreen']);
+      expect(bridge.calls,
+          <String>['getUiModeType', 'isTelevisionConfig', 'hasLeanbackFeature', 'hasTouchscreen']);
       expect(c.env.isTv, isTrue);
       expect(c.modality, InputModality.remote);
     });
