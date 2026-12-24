@@ -168,9 +168,12 @@ class _WelfareSettingsPageState extends State<WelfareSettingsPage> {
       appBar: AppBar(
         title: const Text('福利平台设置'),
         actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('完成'),
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r8),
+            child: TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('完成'),
+            ),
           ),
         ],
       ),
@@ -200,7 +203,9 @@ class _WelfareSettingsPageState extends State<WelfareSettingsPage> {
           in WelfarePlatformCategory.values)
         ...controller.platformsIn(category),
     ];
-    return ListView(
+    return RemoteScrollable(
+      axis: Axis.vertical,
+      child: ListView(
       padding: const EdgeInsets.only(bottom: VboxSpacing.xxl),
       children: <Widget>[
         _switchSection(context, controller),
@@ -225,6 +230,7 @@ class _WelfareSettingsPageState extends State<WelfareSettingsPage> {
           onTap: _clearCache,
         ),
       ],
+      ),
     );
   }
 
@@ -233,7 +239,9 @@ class _WelfareSettingsPageState extends State<WelfareSettingsPage> {
     BuildContext context,
     WelfarePlatformController controller,
   ) {
-    return ListView(
+    return RemoteScrollable(
+      axis: Axis.vertical,
+      child: ListView(
       padding: const EdgeInsets.only(bottom: VboxSpacing.xxl),
       children: <Widget>[
         _switchSection(context, controller),
@@ -273,6 +281,7 @@ class _WelfareSettingsPageState extends State<WelfareSettingsPage> {
           ),
         ),
       ],
+      ),
     );
   }
 
@@ -393,10 +402,13 @@ class _WelfareSettingsPageState extends State<WelfareSettingsPage> {
                   height: 20,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : TextButton.icon(
-                  onPressed: _manualRefresh,
-                  icon: const Icon(Icons.sync_rounded, size: VboxTypography.s16),
-                  label: const Text('立即同步'),
+              : FocusRing(
+                  radius: BorderRadius.circular(VboxRadii.r8),
+                  child: TextButton.icon(
+                    onPressed: _manualRefresh,
+                    icon: const Icon(Icons.sync_rounded, size: VboxTypography.s16),
+                    label: const Text('立即同步'),
+                  ),
                 ),
         ),
       ],
@@ -475,22 +487,28 @@ class _WelfareSettingsPageState extends State<WelfareSettingsPage> {
           child: Row(
             children: <Widget>[
               Expanded(
-                child: VboxButton(
-                  label: '保存代理',
-                  expanded: true,
-                  onPressed: _proxyInput.text.trim().isEmpty ? null : _saveProxy,
+                child: FocusRing(
+                  radius: VboxRadii.button,
+                  child: VboxButton(
+                    label: '保存代理',
+                    expanded: true,
+                    onPressed: _proxyInput.text.trim().isEmpty ? null : _saveProxy,
+                  ),
                 ),
               ),
               const SizedBox(width: VboxSpacing.md),
               if (hasProxy)
                 Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => _clearProxy(allPlatforms),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: VboxColors.danger,
-                      side: BorderSide(color: VboxColors.danger.withValues(alpha: 0.4)),
+                  child: FocusRing(
+                    radius: VboxRadii.button,
+                    child: OutlinedButton(
+                      onPressed: () => _clearProxy(allPlatforms),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: VboxColors.danger,
+                        side: BorderSide(color: VboxColors.danger.withValues(alpha: 0.4)),
+                      ),
+                      child: const Text('清除代理'),
                     ),
-                    child: const Text('清除代理'),
                   ),
                 ),
             ],
@@ -755,7 +773,9 @@ class _WelfareDomainEditPageState extends State<WelfareDomainEditPage> {
           final List<String> customs = _domainStore.domains(platform.name);
           final String currentDomain =
               customs.isNotEmpty ? customs.first : platform.primaryHost;
-          return ListView(
+          return RemoteScrollable(
+            axis: Axis.vertical,
+            child: ListView(
             padding: const EdgeInsets.only(bottom: VboxSpacing.xxl),
             children: <Widget>[
               // 平台信息
@@ -802,10 +822,13 @@ class _WelfareDomainEditPageState extends State<WelfareDomainEditPage> {
                       onSubmitted: (_) => _addDomain(),
                     ),
                     const SizedBox(height: VboxSpacing.md),
-                    VboxButton(
-                      label: '添加域名',
-                      expanded: true,
-                      onPressed: _domainInput.text.trim().isEmpty ? null : _addDomain,
+                    FocusRing(
+                      radius: VboxRadii.button,
+                      child: VboxButton(
+                        label: '添加域名',
+                        expanded: true,
+                        onPressed: _domainInput.text.trim().isEmpty ? null : _addDomain,
+                      ),
                     ),
                   ],
                 ),
@@ -879,13 +902,17 @@ class _WelfareDomainEditPageState extends State<WelfareDomainEditPage> {
               const SizedBox(height: VboxSpacing.xl),
               Padding(
                 padding: VboxSpacing.symmetric(horizontal: VboxSpacing.lg),
-                child: VboxButton(
-                  label: '完成',
-                  expanded: true,
-                  onPressed: () => Navigator.of(context).pop(),
+                child: FocusRing(
+                  radius: VboxRadii.button,
+                  child: VboxButton(
+                    label: '完成',
+                    expanded: true,
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
                 ),
               ),
             ],
+            ),
           );
         },
       ),
