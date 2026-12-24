@@ -2089,7 +2089,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     // 当前焦点是否仍停在页面根节点（未进入任何可聚焦控件）。
     final bool onRoot = FocusManager.instance.primaryFocus == node;
 
-    const Set<LogicalKeyboardKey> mediaKeys = <LogicalKeyboardKey>{
+    final Set<LogicalKeyboardKey> mediaKeys = <LogicalKeyboardKey>{
       LogicalKeyboardKey.mediaPlayPause,
       LogicalKeyboardKey.mediaPlay,
       LogicalKeyboardKey.mediaPause,
@@ -2097,13 +2097,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       LogicalKeyboardKey.mediaTrackNext,
       LogicalKeyboardKey.mediaTrackPrevious,
     };
-    const Set<LogicalKeyboardKey> okKeys = <LogicalKeyboardKey>{
+    final Set<LogicalKeyboardKey> okKeys = <LogicalKeyboardKey>{
       LogicalKeyboardKey.select,
       LogicalKeyboardKey.enter,
       LogicalKeyboardKey.numpadEnter,
       LogicalKeyboardKey.gameButtonA,
     };
-    const Set<LogicalKeyboardKey> dpadKeys = <LogicalKeyboardKey>{
+    final Set<LogicalKeyboardKey> dpadKeys = <LogicalKeyboardKey>{
       LogicalKeyboardKey.arrowLeft,
       LogicalKeyboardKey.arrowRight,
       LogicalKeyboardKey.arrowUp,
