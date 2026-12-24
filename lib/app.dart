@@ -57,6 +57,7 @@ import 'presentation/ui_mode/ui_mode_resolver.dart';
 import 'presentation/welfare/welfare_controller.dart';
 import 'presentation/welfare/welfare_platform_controller.dart';
 import 'presentation/widgets/brand/vbox_splash_view.dart';
+import 'presentation/widgets/input/input.dart';
 
 class VBoxApp extends StatefulWidget {
   const VBoxApp({super.key});
@@ -673,7 +674,7 @@ class _VBoxAppState extends State<VBoxApp> with WidgetsBindingObserver {
         Provider<DoubanUseCases>.value(value: _doubanUseCases),
         Provider<TmdbUseCases>.value(value: _tmdbUseCases),
       ],
-      child: _RootRouter(onStartup: _runStartup),
+      child: HardwareInputDetector(child: _RootRouter(onStartup: _runStartup)),
     );
   }
 }
