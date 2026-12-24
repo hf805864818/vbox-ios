@@ -189,7 +189,15 @@ struct ShortDramaView: View {
                     .padding()
             }
             
-            if let count = dramaService.shortDramaSources.first?.totalCount {
+            if dramaService.dramas.isEmpty && !dramaService.isLoading {
+                Text("该分类暂无短剧")
+                    .font(.system(size: 13))
+                    .foregroundColor(.secondary)
+                    .padding(.top, 40)
+            }
+
+            // 计数用「当前选中源」的真实条数（分类 total），不再是站点全站 total。
+            if let count = currentTotalCount, count > 0 {
                 Text("共 \(count) 部短剧")
                     .font(.system(size: 12))
                     .foregroundColor(.secondary)
@@ -302,6 +310,15 @@ struct ShortDramaView: View {
     
     // MARK: - 辅助
     
+    /// 当前列表的真实短剧条数（仅统计已回填的分类 total；未知/为 0 时隐藏）。
+    private var currentTotalCount: Int? {
+        if let id = dramaService.selectedSourceId {
+            return dramaService.shortDramaSources.first(where: { $0.id == id })?.totalCount
+        }
+        let sum = dramaService.shortDramaSources.reduce(0) { $0 + $1.totalCount }
+        return sum > 0 ? sum : nil
+    }
+
     private var selectedSourceName: String {
         guard let id = dramaService.selectedSourceId,
               let source = dramaService.shortDramaSources.first(where: { $0.id == id }) else {
