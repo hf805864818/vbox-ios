@@ -556,23 +556,40 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _confirmClearCache() async {
     final bool? ok = await showDialog<bool>(
       context: context,
-      builder: (BuildContext context) => AlertDialog(
+      builder: (BuildContext context) {
+        bool remote = false;
+        try {
+          remote = Provider.of<UiFormController>(context, listen: false)
+                  .modality ==
+              InputModality.remote;
+        } catch (_) {
+          remote = false;
+        }
+        return AlertDialog(
         title: const Text('清除缓存'),
         content: const Text('确定要清除所有缓存数据吗？'),
         actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r8),
+            child: TextButton(
+              autofocus: remote,
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('取消'),
             ),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('确定'),
+          ),
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r8),
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error,
+              ),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('确定'),
+            ),
           ),
         ],
-      ),
+        );
+      },
     );
     if (ok != true || !mounted) return;
     // ① 网盘详情页解析缓存（对齐 iOS `spiderManager.clearCloudPlayCache()`）。
