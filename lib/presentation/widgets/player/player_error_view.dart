@@ -106,6 +106,7 @@ class PlayerErrorWithLogsView extends StatelessWidget {
       onRetry: onRetry,
       onBack: onBack,
       logs: logs,
+      retryFocusNode: retryFocusNode,
     );
   }
 }
@@ -177,7 +178,10 @@ class _ErrorScaffold extends StatelessWidget {
     this.onRetry,
     this.onBack,
     this.logs = const <String>[],
+    this.retryFocusNode,
   });
+
+  final FocusNode? retryFocusNode;
 
   final String message;
   final double bodyFontSize;

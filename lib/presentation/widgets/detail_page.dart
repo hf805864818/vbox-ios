@@ -51,6 +51,7 @@ import 'cascading_image.dart';
 import 'download/download_overlay_widgets.dart';
 import 'input/input.dart';
 import 'platform_async_image.dart';
+import '../ui_mode/ui_mode.dart';
 
 /// 详情页。
 class DetailPage extends StatefulWidget {
@@ -2757,17 +2758,10 @@ class _StillGalleryPageState extends State<_StillGalleryPage> {
 
   @override
   Widget build(BuildContext context) {
-    bool remote = false;
-    try {
-      remote = Provider.of<UiFormController>(context, listen: false).modality ==
-          InputModality.remote;
-    } catch (_) {
-      remote = false;
-    }
     return Scaffold(
       backgroundColor: Colors.black,
       body: Focus(
-        autofocus: remote,
+        autofocus: _isRemoteNow(context),
         skipTraversal: true,
         onKeyEvent: _onKey,
         child: Stack(
@@ -2840,5 +2834,14 @@ class _StillGalleryPageState extends State<_StillGalleryPage> {
         ),
       ),
     );
+  }
+}
+
+bool _isRemoteNow(BuildContext context) {
+  try {
+    return Provider.of<UiFormController>(context, listen: false).modality ==
+        InputModality.remote;
+  } catch (_) {
+    return false;
   }
 }

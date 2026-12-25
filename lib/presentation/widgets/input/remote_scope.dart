@@ -176,13 +176,13 @@ class RemoteScope extends StatelessWidget {
     final Map<ShortcutActivator, Intent> map = <ShortcutActivator, Intent>{
       // includeRepeats:false —— 长按 OK 不会连开多个详情页/重复开关弹窗。
       const SingleActivator(LogicalKeyboardKey.select, includeRepeats: false):
-          ActivateIntent(),
+          const ActivateIntent(),
       const SingleActivator(LogicalKeyboardKey.enter, includeRepeats: false):
-          ActivateIntent(),
+          const ActivateIntent(),
       const SingleActivator(LogicalKeyboardKey.numpadEnter, includeRepeats: false):
-          ActivateIntent(),
+          const ActivateIntent(),
       const SingleActivator(LogicalKeyboardKey.gameButtonA, includeRepeats: false):
-          ActivateIntent(),
+          const ActivateIntent(),
     };
     if (!remote) return map;
     // 注意：Back 不走 DismissIntent Shortcuts（ModalRoute 的 disabled

@@ -426,6 +426,7 @@ class _WelfareVideoBridgePageState extends State<WelfareVideoBridgePage> {
   }
 
   Widget _buildScaffold(BuildContext context) {
+    final bool panelOpen = _showLinePanel || _showSelectPanel;
     return Scaffold(
       appBar: AppBar(title: const Text('播放'), centerTitle: true),
       body: Stack(
