@@ -101,64 +101,9 @@ class RemoteScope extends StatelessWidget {
     return Builder(
       builder: (BuildContext scopeContext) {
         return Shortcuts(
-          shortcuts: const <ShortcutActivator, Intent>{
-            SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
-            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-            SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
-            SingleActivator(LogicalKeyboardKey.gameButtonA): ActivateIntent(),
-            SingleActivator(LogicalKeyboardKey.goBack): DismissIntent(),
-            SingleActivator(LogicalKeyboardKey.browserBack): DismissIntent(),
-            SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
-            SingleActivator(LogicalKeyboardKey.contextMenu):
-                OpenToolsMenuIntent(),
-            SingleActivator(LogicalKeyboardKey.mediaPlayPause):
-                RemotePlayPauseIntent(),
-            SingleActivator(LogicalKeyboardKey.mediaPlay):
-                RemotePlayPauseIntent(),
-            SingleActivator(LogicalKeyboardKey.mediaPause):
-                RemotePlayPauseIntent(),
-            SingleActivator(LogicalKeyboardKey.mediaStop): RemoteStopIntent(),
-            SingleActivator(LogicalKeyboardKey.mediaTrackNext):
-                RemoteNextEpisodeIntent(),
-            SingleActivator(LogicalKeyboardKey.mediaTrackPrevious):
-                RemotePreviousEpisodeIntent(),
-          },
+          shortcuts: _buildShortcuts(),
           child: Actions(
-            actions: <Type, Action<Intent>>{
-              DismissIntent: _RemoteDismissAction(scopeContext),
-              OpenToolsMenuIntent: CallbackAction<OpenToolsMenuIntent>(
-                onInvoke: (OpenToolsMenuIntent _) {
-                  onToolsMenu?.call();
-                  return null;
-                },
-              ),
-              RemotePlayPauseIntent: CallbackAction<RemotePlayPauseIntent>(
-                onInvoke: (RemotePlayPauseIntent _) {
-                  onPlayPause?.call();
-                  return null;
-                },
-              ),
-              RemoteStopIntent: CallbackAction<RemoteStopIntent>(
-                onInvoke: (RemoteStopIntent _) {
-                  onStop?.call();
-                  return null;
-                },
-              ),
-              RemoteNextEpisodeIntent:
-                  CallbackAction<RemoteNextEpisodeIntent>(
-                onInvoke: (RemoteNextEpisodeIntent _) {
-                  onNextEpisode?.call();
-                  return null;
-                },
-              ),
-              RemotePreviousEpisodeIntent:
-                  CallbackAction<RemotePreviousEpisodeIntent>(
-                onInvoke: (RemotePreviousEpisodeIntent _) {
-                  onPreviousEpisode?.call();
-                  return null;
-                },
-              ),
-            },
+            actions: _buildActions(scopeContext),
             child: FocusTraversalGroup(
               policy: ReadingOrderTraversalPolicy(),
               child: Focus(
@@ -166,8 +111,6 @@ class RemoteScope extends StatelessWidget {
                 canRequestFocus: false,
                 skipTraversal: true,
                 onKeyEvent: (FocusNode node, KeyEvent event) {
-                  // 播放器页的左右快进/快退：仅在页面显式注入 onSeek 时消费；
-                  // 其余页面左右键保留给焦点移动（DirectionalFocus）。
                   if (onSeek == null) return KeyEventResult.ignored;
                   if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
                     return KeyEventResult.ignored;
@@ -189,6 +132,93 @@ class RemoteScope extends StatelessWidget {
         );
       },
     );
+  }
+
+  /// 只注册非空回调对应的快捷键，避免内层 RemoteScope（如播放器页只接了
+  /// toolsMenu/seek）把媒体键映射到空回调而吞掉事件（外层层级还有全局 RemoteScope）。
+  Map<ShortcutActivator, Intent> _buildShortcuts() {
+    final Map<ShortcutActivator, Intent> map = <ShortcutActivator, Intent>{
+      const SingleActivator(LogicalKeyboardKey.select): const ActivateIntent(),
+      const SingleActivator(LogicalKeyboardKey.enter): const ActivateIntent(),
+      const SingleActivator(LogicalKeyboardKey.numpadEnter): const ActivateIntent(),
+      const SingleActivator(LogicalKeyboardKey.gameButtonA): const ActivateIntent(),
+      const SingleActivator(LogicalKeyboardKey.goBack): const DismissIntent(),
+      const SingleActivator(LogicalKeyboardKey.browserBack): const DismissIntent(),
+      const SingleActivator(LogicalKeyboardKey.escape): const DismissIntent(),
+    };
+    if (onToolsMenu != null) {
+      map[const SingleActivator(LogicalKeyboardKey.contextMenu)] =
+          const OpenToolsMenuIntent();
+    }
+    if (onPlayPause != null) {
+      map[const SingleActivator(LogicalKeyboardKey.mediaPlayPause)] =
+          const RemotePlayPauseIntent();
+      map[const SingleActivator(LogicalKeyboardKey.mediaPlay)] =
+          const RemotePlayPauseIntent();
+      map[const SingleActivator(LogicalKeyboardKey.mediaPause)] =
+          const RemotePlayPauseIntent();
+    }
+    if (onStop != null) {
+      map[const SingleActivator(LogicalKeyboardKey.mediaStop)] =
+          const RemoteStopIntent();
+    }
+    if (onNextEpisode != null) {
+      map[const SingleActivator(LogicalKeyboardKey.mediaTrackNext)] =
+          const RemoteNextEpisodeIntent();
+    }
+    if (onPreviousEpisode != null) {
+      map[const SingleActivator(LogicalKeyboardKey.mediaTrackPrevious)] =
+          const RemotePreviousEpisodeIntent();
+    }
+    return map;
+  }
+
+  Map<Type, Action<Intent>> _buildActions(BuildContext scopeContext) {
+    final Map<Type, Action<Intent>> map = <Type, Action<Intent>>{
+      DismissIntent: _RemoteDismissAction(scopeContext),
+    };
+    if (onToolsMenu != null) {
+      map[OpenToolsMenuIntent] = CallbackAction<OpenToolsMenuIntent>(
+        onInvoke: (OpenToolsMenuIntent _) {
+          onToolsMenu!();
+          return null;
+        },
+      );
+    }
+    if (onPlayPause != null) {
+      map[RemotePlayPauseIntent] = CallbackAction<RemotePlayPauseIntent>(
+        onInvoke: (RemotePlayPauseIntent _) {
+          onPlayPause!();
+          return null;
+        },
+      );
+    }
+    if (onStop != null) {
+      map[RemoteStopIntent] = CallbackAction<RemoteStopIntent>(
+        onInvoke: (RemoteStopIntent _) {
+          onStop!();
+          return null;
+        },
+      );
+    }
+    if (onNextEpisode != null) {
+      map[RemoteNextEpisodeIntent] = CallbackAction<RemoteNextEpisodeIntent>(
+        onInvoke: (RemoteNextEpisodeIntent _) {
+          onNextEpisode!();
+          return null;
+        },
+      );
+    }
+    if (onPreviousEpisode != null) {
+      map[RemotePreviousEpisodeIntent] =
+          CallbackAction<RemotePreviousEpisodeIntent>(
+        onInvoke: (RemotePreviousEpisodeIntent _) {
+          onPreviousEpisode!();
+          return null;
+        },
+      );
+    }
+    return map;
   }
 }
 
