@@ -3,8 +3,9 @@
 /// 对齐 iOS `PlayerProgressBar`（[PlayerViewsV2.swift](../../../../vbox/Views/PlayerViewsV2.swift#L7948)）：
 /// 当前时间 + 可拖拽进度条 + 总时长；直播流禁用拖拽（仍显示时间）。
 /// 纯受控：数值来自 [PlayerControlsController]，拖拽结束经 [onSeek] 上抛。
-import 'dart:async';
 library;
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
