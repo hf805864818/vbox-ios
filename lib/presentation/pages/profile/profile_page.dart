@@ -48,6 +48,7 @@ import '../push/push_play_page.dart';
 import '../settings/settings_page.dart';
 import 'feedback_sheet.dart';
 import 'welfare_sheet.dart';
+import '../../ui_mode/ui_mode.dart';
 import '../../widgets/input/input.dart';
 
 /// 「个人中心（我的）」页。
@@ -487,20 +488,36 @@ class ProfilePage extends StatelessWidget {
   ) async {
     final bool? confirmed = await showDialog<bool>(
       context: context,
-      builder: (BuildContext ctx) => AlertDialog(
+      builder: (BuildContext ctx) {
+        bool remote = false;
+        try {
+          remote = Provider.of<UiFormController>(ctx, listen: false).modality ==
+              InputModality.remote;
+        } catch (_) {
+          remote = false;
+        }
+        return AlertDialog(
         title: const Text('退出登录'),
         content: const Text('退出后需要重新输入账号密码登录，本机已保存的密码不会删除。'),
         actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r8),
+            child: TextButton(
+              autofocus: remote,
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('取消'),
+            ),
           ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('退出'),
+          FocusRing(
+            radius: BorderRadius.circular(VboxRadii.r8),
+            child: TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('退出'),
+            ),
           ),
         ],
-      ),
+        );
+      },
     );
     if (confirmed ?? false) await session.logout();
   }
