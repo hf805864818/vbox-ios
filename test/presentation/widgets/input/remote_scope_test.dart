@@ -213,4 +213,28 @@ void main() {
       expect(controller.offset, greaterThan(0));
     });
   });
+
+  group('RemoteScope 嵌套媒体键路由（D-2）', () {
+    testWidgets('内层未注入 onPlayPause 时不吞键，外层全局媒体键生效', (WidgetTester tester) async {
+      int outerPlayPause = 0;
+      await tester.pumpWidget(_host(
+        RemoteScope(
+          onPlayPause: () => outerPlayPause++,
+          child: RemoteScope(
+            // 内层只接了 seek/toolsMenu，不接 onPlayPause
+            onSeek: (int _) {},
+            child: const Focus(
+              autofocus: true,
+              child: SizedBox(width: 80, height: 40),
+            ),
+          ),
+        ),
+      ));
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.mediaPlayPause);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.mediaPlayPause);
+      await tester.pump();
+      expect(outerPlayPause, 1);
+    });
+  });
 }
