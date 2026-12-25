@@ -3,9 +3,11 @@
 /// 对齐 iOS `PlayerProgressBar`（[PlayerViewsV2.swift](../../../../vbox/Views/PlayerViewsV2.swift#L7948)）：
 /// 当前时间 + 可拖拽进度条 + 总时长；直播流禁用拖拽（仍显示时间）。
 /// 纯受控：数值来自 [PlayerControlsController]，拖拽结束经 [onSeek] 上抛。
+import 'dart:async';
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../theme/tokens/colors.dart';
@@ -54,13 +56,50 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
   /// 拖拽/方向键调整中的本地预览值（null 表示未在调整，跟随外部进度）。
   double? _dragValue;
 
+  /// 遥控方向键 ±5s 的防抖提交定时器。
+  Timer? _commitTimer;
+
+  @override
+  void dispose() {
+    _commitTimer?.cancel();
+    super.dispose();
+  }
+
   @override
   void didUpdateWidget(covariant PlayerProgressBar oldWidget) {
     super.didUpdateWidget(oldWidget);
     // 切集/切换视频后旧预览值作废（新 duration 可能不同）。
     if (oldWidget.durationMs != widget.durationMs) {
+      _commitTimer?.cancel();
       _dragValue = null;
     }
+  }
+
+  /// 方向键在 Slider 上左右移动时：直接 ±5s 预览并防抖提交（不依赖不同
+  /// 平台 Slider 的键盘步进 / onChangeEnd 行为差异）。
+  KeyEventResult _onSliderKey(FocusNode node, KeyEvent event) {
+    if (widget.isLive || widget.durationMs <= 0) return KeyEventResult.ignored;
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final LogicalKeyboardKey k = event.logicalKey;
+    final int delta;
+    if (k == LogicalKeyboardKey.arrowLeft) {
+      delta = -5000;
+    } else if (k == LogicalKeyboardKey.arrowRight) {
+      delta = 5000;
+    } else {
+      return KeyEventResult.ignored;
+    }
+    final double max = widget.durationMs.toDouble();
+    final double base = _dragValue ?? widget.positionMs.toDouble();
+    final double next = (base + delta).clamp(0.0, max);
+    setState(() => _dragValue = next);
+    _commitTimer?.cancel();
+    _commitTimer = Timer(const Duration(milliseconds: 180), () {
+      if (mounted) _commit(next);
+    });
+    return KeyEventResult.handled;
   }
 
   void _commit(double v) {
@@ -117,7 +156,11 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
               ),
               child: _focusRing(
                 context,
-                Slider(
+                Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  onKeyEvent: _onSliderKey,
+                  child: Slider(
                   value: value,
                   max: max,
                   secondaryTrackValue: seekable ? buffered : null,
@@ -132,6 +175,7 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
                   onChangeEnd: seekable && onSeek != null
                       ? (double v) => _commit(v)
                       : null,
+                  ),
                 ),
               ),
             ),
