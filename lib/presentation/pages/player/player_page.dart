@@ -2046,6 +2046,19 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     });
   }
 
+  /// 遥控媒体「停止」键：暂停并回到 0（播放器无独立 stop API，停止语义即
+  /// 暂停 + 归零；同时收起弹幕光标到 0 并唤出控制栏便于继续操作）。
+  Future<void> _remoteStop() async {
+    _hideTimer?.cancel();
+    if (!_controlsVisible && mounted) {
+      setState(() => _controlsVisible = true);
+    }
+    await _player.pause();
+    await _player.seekTo(0);
+    _danmakuCtrl?.seekTo(0);
+    if (mounted) _scheduleHide();
+  }
+
   /// 遥控左右键：相对当前位置跳转 ±5s（走既有 `_controls.onSeek` 管线，
   /// 与手势拖拽共用弹幕重排 + 加载层 + `_player.seekTo`）。
   void _remoteSeek(int deltaMs) {
@@ -2304,6 +2317,18 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         onToolsMenu: () {
           if (_controlsVisible) _controls.onToggleToolsMenu?.call();
         },
+        onPlayPause: () => _controls.togglePlay(),
+        onNextEpisode: () {
+          if (_controls.onNextEpisode != null && _controls.hasNextEpisode) {
+            _controls.goNextEpisode();
+          }
+        },
+        onPreviousEpisode: () {
+          if (_controls.onPrevEpisode != null && _controls.hasPrevEpisode) {
+            _controls.goPrevEpisode();
+          }
+        },
+        onStop: () => unawaited(_remoteStop()),
         onSeek: (int deltaSeconds) {
           if (_controlsVisible) _remoteSeek(deltaSeconds * 1000);
         },
