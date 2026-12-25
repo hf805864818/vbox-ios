@@ -43,6 +43,7 @@ import 'domain/usecases/usecases.dart';
 import 'platform/download/download.dart';
 import 'platform/node/node_runtime_manager.dart';
 import 'platform/player/music_player.dart';
+import 'platform/player/player_controller.dart';
 import 'platform/player/web_page_sniffer.dart';
 import 'platform/runtime/runtime.dart';
 import 'platform/spider/spider.dart';
@@ -724,7 +725,47 @@ class _RootRouter extends StatelessWidget {
               } catch (_) {
                 remote = false;
               }
-              final Widget scoped = RemoteScope(child: content);
+              // 全局媒体键兜底（播放器页自身 RemoteScope 有内层回调优先；
+              // 其它页面：优先控音乐队列，其次在播的视频会话）。
+              final MusicPlayerController music =
+                  MusicPlayerController.instance;
+              final PlayerController video = PlayerController.instance;
+              final Widget scoped = RemoteScope(
+                onPlayPause: () {
+                  if (music.currentSong != null) {
+                    unawaited(music.togglePlayPause());
+                  } else if (video.player != null) {
+                    unawaited(video.togglePlay());
+                  }
+                },
+                onNextEpisode: () {
+                  if (music.currentSong != null) {
+                    unawaited(music.playNext());
+                  }
+                },
+                onPreviousEpisode: () {
+                  if (music.currentSong != null) {
+                    unawaited(music.playPrevious());
+                  }
+                },
+                onStop: () {
+                  if (music.currentSong != null) {
+                    unawaited(music.stop());
+                  } else if (video.player != null) {
+                    unawaited(video.pause());
+                  }
+                },
+                onSeek: (int deltaSeconds) {
+                  if (music.currentSong != null &&
+                      music.duration > Duration.zero) {
+                    final int ms = (music.position.inMilliseconds +
+                            deltaSeconds * 1000)
+                        .clamp(0, music.duration.inMilliseconds);
+                    unawaited(music.seek(Duration(milliseconds: ms)));
+                  }
+                },
+                child: content,
+              );
               return remote ? TenFootScaler(child: scoped) : scoped;
             },
           ),
