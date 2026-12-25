@@ -879,6 +879,7 @@ class _SortablePlatformGridState extends State<_SortablePlatformGrid> {
                   );
                 }
                 return GestureDetector(
+                  key: ValueKey<String>('sort-${platform.platformKey}'),
                   behavior: HitTestBehavior.opaque,
                   onLongPressStart: (LongPressStartDetails d) =>
                       _onDragStart(index, d.globalPosition),

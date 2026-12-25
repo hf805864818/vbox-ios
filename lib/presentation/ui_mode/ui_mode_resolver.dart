@@ -204,15 +204,27 @@ class UiFormController extends ChangeNotifier {
   UiFormController({UiFormEnv env = const UiFormEnv()}) : _env = env;
 
   UiFormEnv _env;
+  InputModality? _modalityOverride;
 
   /// 当前基底环境。
   UiFormEnv get env => _env;
 
+  /// 当前输入模态覆盖（首键升级 / 触摸降级用；不改动 isTv 等版式基底）。
+  InputModality? get modalityOverride => _modalityOverride;
+
   /// 用户显示模式覆盖档。
   UiFormOverride get override => _env.override;
 
-  /// 输入模态（由设备能力推导）。
-  InputModality get modality => UiFormResolver.resolveModality(_env);
+  /// 输入模态（优先模态覆盖，否则由设备能力推导；不受版式影响）。
+  InputModality get modality =>
+      _modalityOverride ?? UiFormResolver.resolveModality(_env);
+
+  /// 设置/清除输入模态覆盖（null = 恢复按 env 推导）。
+  void setModalityOverride(InputModality? value) {
+    if (_modalityOverride == value) return;
+    _modalityOverride = value;
+    notifyListeners();
+  }
 
   /// 基底环境变更（设备能力 / 用户覆盖）。
   void applyBase(UiFormEnv env) {
@@ -280,17 +292,9 @@ class UiFormController extends ChangeNotifier {
   /// 常报 NORMAL、leanback feature 缺失 → 开机误判成 touch；对齐方案 P0-5）。
   /// 已是 remote 时不通知。
   void promoteToRemote() {
-    if (_env.isTv || _env.hasDpad) return;
-    applyBase(UiFormEnv(
-      override: _env.override,
-      isTv: true,
-      isDesktop: _env.isDesktop,
-      shortestSide: _env.shortestSide,
-      orientation: _env.orientation,
-      hasTouch: false,
-      hasDpad: true,
-      hasPointer: _env.hasPointer,
-    ));
+    if (modality == InputModality.remote) return;
+    // 只提升输入模态，不篡改 isTv / hasTouch（避免手机外接键盘被切成横屏 TV 版式）。
+    setModalityOverride(InputModality.remote);
   }
 
   /// 默认 TV 判定：`getUiModeType`（官方标准）优先，其次

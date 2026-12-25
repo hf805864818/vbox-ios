@@ -16,6 +16,8 @@
 ///   RemoteTextField.number(controller: c, hintText: '代理端口', maxLength: 5)
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -257,6 +259,9 @@ class _RemoteTextFieldState extends State<RemoteTextField> {
   void _trackPrimary() {
     final FocusNode? p = FocusManager.instance.primaryFocus;
     if (p == null || p == _node) return;
+    // 只记真实叶子焦点（跳过 FocusScopeNode —— 否则 _previousFocus 记成 scope，
+    // 提交后 requestFocus 又回到输入框自身）。
+    if (p is FocusScopeNode || !p.canRequestFocus) return;
     _lastPrimary = p;
   }
 
@@ -268,17 +273,8 @@ class _RemoteTextFieldState extends State<RemoteTextField> {
         _previousFocus = _lastPrimary;
       }
       setState(() => _focused = gained);
-      if (gained && _remote) {
-        // 兜底：确认 IME 被唤起（部分 TV ROM 焦点到 TextField 不自动弹键盘）。
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || !_node.hasFocus) return;
-          try {
-            SystemChannels.textInput.invokeMethod<void>('TextInput.show');
-          } catch (_) {
-            // 测试/非移动端无 IME → 忽略。
-          }
-        });
-      }
+      // 不在「获得焦点」时主动 TextInput.show：TV 上方向键移到输入框就会弹全屏
+      // 输入法遮挡页面，且关键盘后 unfocus 连锁跳焦。键盘唤起交给点击/OK。
     }
   }
 
@@ -295,7 +291,8 @@ class _RemoteTextFieldState extends State<RemoteTextField> {
   String get _hintText {
     final String? custom = widget.actionHint;
     if (custom != null) return custom;
-    switch (widget.textInputAction ?? TextInputAction.done) {
+    switch (widget.textInputAction ??
+        (widget.maxLines > 1 ? TextInputAction.newline : TextInputAction.done)) {
       case TextInputAction.search:
         return '搜索';
       case TextInputAction.next:
@@ -311,13 +308,26 @@ class _RemoteTextFieldState extends State<RemoteTextField> {
   }
 
   void _handleSubmitted(String value) {
+    final TextInputAction action = widget.textInputAction ??
+        (widget.maxLines > 1 ? TextInputAction.newline : TextInputAction.done);
     widget.onFieldSubmitted?.call(value);
     widget.onSubmitted?.call(value);
+
+    // next：焦点移到下一个字段（不还原前驱焦点）。
+    if (action == TextInputAction.next) {
+      if (mounted) FocusScope.of(context).nextFocus();
+      return;
+    }
+
     if (widget.restoreFocusOnSubmit) {
-      // 提交后把焦点还给打开编辑前的位置（无则收起键盘）。
       final FocusNode? prev = _previousFocus;
-      if (prev != null &&
+      // 只在同一 FocusScope 内还原（防弹窗输入框提交后把焦点塞到背后页面按钮）。
+      final bool sameScope = prev != null &&
           prev != _node &&
+          prev.nearestScope != null &&
+          prev.nearestScope == _node.nearestScope;
+      if (prev != null &&
+          sameScope &&
           prev.context != null &&
           prev.context!.mounted &&
           prev.canRequestFocus) {
@@ -328,22 +338,44 @@ class _RemoteTextFieldState extends State<RemoteTextField> {
           // 旧节点已卸载 → 落到收起键盘分支。
         }
       }
-      _node.unfocus();
+      if (mounted && _node.hasFocus) _node.unfocus();
     }
   }
 
-  /// 遥控 OK（select / gameButtonA）在输入框聚焦时提交（EditableText 默认只认
-  /// enter，DPAD_CENTER 映射的 select 不会触发 onSubmitted）。
+  /// 遥控 OK（select / gameButtonA）：
+  /// - 不在输入法拼音组词中、单行、非 next/newline 动作时 → 提交；
+  /// - 文本为空时只确保软键盘打开（避免空按 OK 误关弹窗/移走焦点）；
+  /// - 多行或 next 动作交 IME/EditableText 处理。
   KeyEventResult _onRemoteKey(FocusNode node, KeyEvent event) {
+    if (!_remote || !widget.enabled || widget.readOnly) {
+      return KeyEventResult.ignored;
+    }
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final LogicalKeyboardKey k = event.logicalKey;
-    if (k == LogicalKeyboardKey.select ||
-        k == LogicalKeyboardKey.gameButtonA) {
-      if (!_node.hasFocus) return KeyEventResult.ignored;
-      _handleSubmitted(widget.controller.text);
+    if (k != LogicalKeyboardKey.select && k != LogicalKeyboardKey.gameButtonA) {
+      return KeyEventResult.ignored;
+    }
+    if (!_node.hasFocus) return KeyEventResult.ignored;
+    if (widget.maxLines > 1 || widget.obscureText == true && widget.maxLines > 1) {
+      return KeyEventResult.ignored;
+    }
+    final TextInputAction action = widget.textInputAction ??
+        (widget.maxLines > 1 ? TextInputAction.newline : TextInputAction.done);
+    if (action == TextInputAction.next || action == TextInputAction.newline) {
+      return KeyEventResult.ignored;
+    }
+    // 拼音/组词状态 → 交输入法选字，不抢 OK。
+    if (widget.controller.value.composing.isValid) return KeyEventResult.ignored;
+
+    if (widget.controller.text.trim().isEmpty) {
+      // 空文本：确保键盘打开并聚焦，不提交空串。
+      unawaited(SystemChannels.textInput
+          .invokeMethod<void>('TextInput.show')
+          .catchError((Object _) {}));
       return KeyEventResult.handled;
     }
-    return KeyEventResult.ignored;
+    _handleSubmitted(widget.controller.text);
+    return KeyEventResult.handled;
   }
 
   @override
@@ -388,7 +420,8 @@ class _RemoteTextFieldState extends State<RemoteTextField> {
       focusNode: _node,
       autofocus: widget.autofocus,
       keyboardType: widget.keyboardType,
-      textInputAction: widget.textInputAction ?? TextInputAction.done,
+      textInputAction: widget.textInputAction ??
+          (widget.maxLines > 1 ? TextInputAction.newline : TextInputAction.done),
       inputFormatters: widget.inputFormatters,
       maxLength: widget.maxLength,
       maxLines: widget.maxLines,
@@ -408,7 +441,14 @@ class _RemoteTextFieldState extends State<RemoteTextField> {
       decoration: effectiveDeco,
     );
 
-    if (!remote) return field;
+    if (!remote) {
+      return Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _onRemoteKey,
+        child: field,
+      );
+    }
 
     // remote：外层包主色描边（聚焦时），右侧叠加动作提示胶囊；
     // 同时监听 select/gameButtonA 触发提交（EditableText 只认 enter）。

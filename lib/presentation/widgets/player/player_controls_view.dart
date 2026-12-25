@@ -124,7 +124,9 @@ class PlayerControlsView extends StatelessWidget {
                   top: 0,
                   left: 0,
                   right: 0,
-                  child: PlayerTopBar(
+                  child: ExcludeFocus(
+                    excluding: controller.hasAnyPanelOpen,
+                    child: PlayerTopBar(
                     form: form,
                     title: controller.title,
                     subtitle: controller.subtitle,
@@ -140,6 +142,7 @@ class PlayerControlsView extends StatelessWidget {
                     videoGravity: videoGravity,
                     onCycleVideoGravity: onCycleVideoGravity,
                     onToolsMenu: controller.onToggleToolsMenu,
+                    ),
                   ),
                 ),
                 // 底部控制区（进度条 + 底栏）
@@ -147,7 +150,10 @@ class PlayerControlsView extends StatelessWidget {
                   left: 0,
                   right: 0,
                   bottom: 0,
-                  child: _BottomControls(controller: controller),
+                  child: ExcludeFocus(
+                    excluding: controller.hasAnyPanelOpen,
+                    child: _BottomControls(controller: controller),
+                  ),
                 ),
                 // 面板层
                 _PanelHost(
@@ -167,9 +173,13 @@ class PlayerControlsView extends StatelessWidget {
                   left: 0,
                   top: 0,
                   bottom: 0,
-                  child: _LockButton(
-                    locked: locked,
-                    onTap: controller.onToggleOrientationLock,
+                  child: ExcludeFocus(
+                    excluding: controller.hasAnyPanelOpen,
+                    child: _LockButton(
+                      locked: locked,
+                      focusNode: controller.lockFocusNode,
+                      onTap: controller.onToggleOrientationLock,
+                    ),
                   ),
                 ),
             ],
@@ -182,10 +192,11 @@ class PlayerControlsView extends StatelessWidget {
 
 /// 方向锁定按钮（左缘垂直居中覆盖层；对齐 iOS `lock.open` / `lock.fill`）。
 class _LockButton extends StatelessWidget {
-  const _LockButton({required this.locked, this.onTap});
+  const _LockButton({required this.locked, this.onTap, this.focusNode});
 
   final bool locked;
   final VoidCallback? onTap;
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context) {
@@ -201,6 +212,7 @@ class _LockButton extends StatelessWidget {
             Material(
             color: Colors.transparent,
             child: InkWell(
+              focusNode: focusNode,
               onTap: onTap,
               borderRadius: const BorderRadius.all(
                 Radius.circular(VboxRadii.capsule),

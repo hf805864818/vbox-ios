@@ -90,6 +90,7 @@ class _PlayButton extends StatelessWidget {
       tooltip: controller.isPlaying ? '暂停' : '播放',
       onTap: enabled ? controller.togglePlay : null,
       autofocus: remote,
+      focusNode: controller.playFocusNode,
       child: Icon(
         controller.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
         size: 26,
@@ -370,11 +371,13 @@ class _BarButton extends StatelessWidget {
     this.tooltip,
     this.onTap,
     this.autofocus = false,
+    this.focusNode,
   });
 
   final Widget child;
   final String? tooltip;
   final VoidCallback? onTap;
+  final FocusNode? focusNode;
 
   /// 是否自动聚焦（仅遥控模态下由 [_PlayButton] 传 true，触摸路径不变）。
   final bool autofocus;
@@ -384,6 +387,7 @@ class _BarButton extends StatelessWidget {
     final Widget button = Tooltip(
       message: tooltip ?? '',
       child: InkWell(
+        focusNode: focusNode,
         onTap: onTap,
         autofocus: autofocus,
         borderRadius: BorderRadius.circular(8),

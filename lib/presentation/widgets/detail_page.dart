@@ -2757,10 +2757,18 @@ class _StillGalleryPageState extends State<_StillGalleryPage> {
 
   @override
   Widget build(BuildContext context) {
+    bool remote = false;
+    try {
+      remote = Provider.of<UiFormController>(context, listen: false).modality ==
+          InputModality.remote;
+    } catch (_) {
+      remote = false;
+    }
     return Scaffold(
       backgroundColor: Colors.black,
       body: Focus(
-        autofocus: true,
+        autofocus: remote,
+        skipTraversal: true,
         onKeyEvent: _onKey,
         child: Stack(
           children: <Widget>[

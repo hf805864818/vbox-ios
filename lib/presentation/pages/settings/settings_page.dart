@@ -747,19 +747,22 @@ class _SettingsPageState extends State<SettingsPage> {
         title: const Text('显示模式'),
         children: <Widget>[
           for (final UiFormOverride option in UiFormOverride.values)
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(ctx).pop(option),
-              child: Row(
-                children: <Widget>[
-                  Icon(
-                    option == form.override
-                        ? Icons.radio_button_checked
-                        : Icons.radio_button_off,
-                    size: VboxTypography.s18,
-                  ),
-                  const SizedBox(width: VboxSpacing.md),
-                  Text(option.title),
-                ],
+            FocusRing(
+              radius: BorderRadius.circular(VboxRadii.r8),
+              child: SimpleDialogOption(
+                onPressed: () => Navigator.of(ctx).pop(option),
+                child: Row(
+                  children: <Widget>[
+                    Icon(
+                      option == form.override
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_off,
+                      size: VboxTypography.s18,
+                    ),
+                    const SizedBox(width: VboxSpacing.md),
+                    Text(option.title),
+                  ],
+                ),
               ),
             ),
         ],

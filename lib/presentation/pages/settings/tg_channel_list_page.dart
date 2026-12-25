@@ -235,16 +235,22 @@ class _TGChannelListPageState extends State<TGChannelListPage> {
     // Dismissible 仍是 ReorderableListView 的直接子项并保留原 key。
     final bool remote = _isRemote;
     final bool canMove = _store.channels.length > 1;
+    // 非编辑态 OK 只进入「编辑」模式（不误改顺序）；编辑态 OK 与下一项交换。
+    final VoidCallback? remoteTap = !_editing
+        ? () => setState(() => _editing = true)
+        : (canMove
+            ? () => _store.moveChannel(
+                  from: index,
+                  to: (index + 1) % _store.channels.length,
+                )
+            : null);
     final Widget inner = remote
         ? FocusableTap(
-            onTap: canMove
-                ? () => _store.moveChannel(
-                      from: index,
-                      to: (index + 1) % _store.channels.length,
-                    )
-                : null,
+            onTap: remoteTap,
             borderRadius: VboxRadii.chip,
-            semanticLabel: '${channel.name}，确定键与下一项交换位置',
+            semanticLabel: _editing
+                ? '${channel.name}，确定键与下一项交换位置'
+                : '${channel.name}，确定键进入编辑排序',
             child: content,
           )
         : content;

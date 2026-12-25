@@ -719,9 +719,11 @@ class _RootRouter extends StatelessWidget {
             builder: (BuildContext ctx) {
               bool remote;
               try {
-                remote = Provider.of<UiFormController>(ctx, listen: false)
-                        .modality ==
-                    InputModality.remote;
+                // listen:true（select）：首键 promoteToRemote 改变模态时重建
+                // Builder，让 TenFootScaler 及时挂载/卸载。
+                remote = ctx.select<UiFormController, bool>(
+                  (UiFormController c) => c.modality == InputModality.remote,
+                );
               } catch (_) {
                 remote = false;
               }

@@ -84,6 +84,12 @@ class _FocusableTapState extends State<FocusableTap> {
 
   FocusNode get _node => widget.focusNode ?? (_ownNode ??= FocusNode());
 
+  @override
+  void initState() {
+    super.initState();
+    _focused = _node.hasFocus;
+  }
+
   bool get _remote {
     try {
       return context.select<UiFormController, bool>(

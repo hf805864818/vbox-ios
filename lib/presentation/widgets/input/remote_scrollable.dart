@@ -229,7 +229,10 @@ class RemoteScrollable extends StatelessWidget {
 
     bool candidate(FocusNode n) {
       if (n == focused) return false;
-      if (n.context == null) return false;
+      if (!n.canRequestFocus || n.skipTraversal) return false;
+      if (n.context == null || !n.context!.mounted) return false;
+      final ModalRoute<dynamic>? route = ModalRoute.of(n.context!);
+      if (route != null && !route.isCurrent) return false;
       final RenderObject? ro = n.context!.findRenderObject();
       if (ro is! RenderBox || !ro.hasSize || !ro.attached) return false;
       final Offset o = ro.localToGlobal(Offset.zero);
@@ -237,11 +240,13 @@ class RemoteScrollable extends StatelessWidget {
       if (r.width < 1 || r.height < 1) return false;
       // 视口外的节点不算（焦点不能移到看不见的位置）。
       if (viewport != null && !viewport.overlaps(r)) return false;
-      // 仅看同一主轴方向且有足够位移的节点。
-      if (down) return r.top >= cur.bottom - 2;
-      if (up) return r.bottom <= cur.top + 2;
-      if (right) return r.left >= cur.right - 2;
-      if (left) return r.right <= cur.left + 2;
+      // 方向匹配且交叉轴有重叠（避免把隔壁列/隔壁行误判为同方向邻居）。
+      final bool vOverlap = r.right > cur.left + 4 && r.left < cur.right - 4;
+      final bool hOverlap = r.bottom > cur.top + 4 && r.top < cur.bottom - 4;
+      if (down) return vOverlap && r.top >= cur.bottom - 2;
+      if (up) return vOverlap && r.bottom <= cur.top + 2;
+      if (right) return hOverlap && r.left >= cur.right - 2;
+      if (left) return hOverlap && r.right <= cur.left + 2;
       return false;
     }
 

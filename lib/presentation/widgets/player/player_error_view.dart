@@ -78,7 +78,11 @@ class PlayerErrorWithLogsView extends StatelessWidget {
     this.logs = const <String>[],
     this.onRetry,
     this.onBack,
+    this.retryFocusNode,
   });
+
+  /// 重试按钮焦点节点（播放器页在错误出现时显式 requestFocus）。
+  final FocusNode? retryFocusNode;
 
   /// 错误原因文案。
   final String message;
@@ -234,6 +238,7 @@ class _ErrorScaffold extends StatelessWidget {
                       label: '重试',
                       color: Colors.blue,
                       onTap: onRetry,
+                      focusNode: retryFocusNode,
                       // remote 下首个可聚焦项：重试按钮自动获得焦点。
                       autofocus: _isRemoteMode(context),
                     ),
@@ -274,6 +279,7 @@ class _DebugLogs extends StatelessWidget {
         ),
         child: RemoteScrollable(
           axis: Axis.vertical,
+          takeFocusWhenEmpty: true,
           child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -307,7 +313,10 @@ class _ErrorActionButton extends StatelessWidget {
     required this.color,
     this.onTap,
     this.autofocus = false,
+    this.focusNode,
   });
+
+  final FocusNode? focusNode;
 
   final String label;
   final Color color;
@@ -318,6 +327,7 @@ class _ErrorActionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     // FocusableTap：触摸仍走 onTap；遥控下可聚焦 + OK/Enter 经 ActivateIntent 触发。
     return FocusableTap(
+      focusNode: focusNode,
       onTap: onTap,
       autofocus: autofocus,
       borderRadius: VboxRadii.button,

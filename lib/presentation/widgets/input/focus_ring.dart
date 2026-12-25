@@ -120,10 +120,15 @@ class _FocusRingState extends State<FocusRing> {
             color: show ? scheme.primary : Colors.transparent,
             width: widget.strokeWidth,
           ),
+          // 关键：foreground 层若用普通 BlurStyle.normal 的 BoxShadow，会把
+          // 整个 RRect 填充画在子项之上（整片 0.35 色雾盖住内容）→ 必须 outer。
           boxShadow: show
-              ? (widget.strongShadow
-                  ? VboxShadows.accentStrong(scheme.primary)
-                  : VboxShadows.accent(scheme.primary))
+              ? <BoxShadow>[
+                  for (final BoxShadow s in (widget.strongShadow
+                      ? VboxShadows.accentStrong(scheme.primary)
+                      : VboxShadows.accent(scheme.primary)))
+                    s.copyWith(blurStyle: BlurStyle.outer),
+                ]
               : null,
         ),
         child: widget.child,

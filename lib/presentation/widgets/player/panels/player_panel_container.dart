@@ -111,7 +111,13 @@ class PlayerPanelContainer extends StatelessWidget {
           const Divider(height: 1, color: Colors.white12),
           Padding(
             padding: padding,
-            child: child,
+            child: ConstrainedBox(
+              // 有界最大高度：防止 SCSV 在无界约束下撑满内容而永不滚动（自检 P1-5）。
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.62,
+              ),
+              child: PlayerPanelFocusScope(child: child),
+            ),
           ),
         ],
       ),
@@ -146,4 +152,64 @@ Widget maybePanelFocusRing(
     scaleOnFocus: 1.0,
     child: child,
   );
+}
+
+
+/// 面板内容焦点作用域（自检 P1-2 修复：普通 widget 面板挂在同一 ModalRoute 的
+/// FocusScope 下，`autofocus:true` 在 `scope.focusedChild != null` 时会被 Flutter
+/// 直接丢弃 → 打开面板后焦点仍停在背后按钮上）。
+///
+/// 方案：给面板内容独立 `FocusScopeNode` + post-frame **显式 requestFocus**
+/// 到内容内首个可聚焦节点（关闭按钮在 body 之外，不会被抢选）。关闭面板后由
+/// 播放器页统一把焦点归还触发按钮 / 根节点。
+class PlayerPanelFocusScope extends StatefulWidget {
+  /// 构造。
+  const PlayerPanelFocusScope({super.key, required this.child});
+
+  /// 面板内容。
+  final Widget child;
+
+  @override
+  State<PlayerPanelFocusScope> createState() => _PlayerPanelFocusScopeState();
+}
+
+class _PlayerPanelFocusScopeState extends State<PlayerPanelFocusScope> {
+  late final FocusScopeNode _scope =
+      FocusScopeNode(debugLabel: 'player-panel-body');
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _focusFirst());
+    // 面板首项若是异步构建（列表数据到齐），300ms 后再兜底一次（仅当尚无焦点）。
+    Future<void>.delayed(const Duration(milliseconds: 300)).then((_) {
+      if (mounted) _focusFirst();
+    });
+  }
+
+  @override
+  void dispose() {
+    _scope.dispose();
+    super.dispose();
+  }
+
+  void _focusFirst() {
+    if (!mounted) return;
+    final FocusNode? current = _scope.focusedChild;
+    if (current != null && current != _scope) return;
+    for (final FocusNode n in _scope.traversalDescendants) {
+      if (identical(n, _scope)) continue;
+      if (!n.canRequestFocus || n.skipTraversal) continue;
+      final BuildContext? c = n.context;
+      if (c == null || !c.mounted) continue;
+      n.requestFocus();
+      return;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FocusScope(
+        node: _scope,
+        child: widget.child,
+      );
 }

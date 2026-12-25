@@ -22,6 +22,12 @@ import '../../ui_mode/ui_mode.dart';
 
 /// 播放器控制层视图状态。
 class PlayerControlsController extends ChangeNotifier {
+  /// 播放/暂停按钮焦点节点（遥控唤出控制栏时显式聚焦，不依赖 autofocus）。
+  final FocusNode playFocusNode = FocusNode(debugLabel: 'player-play-btn');
+
+  /// 方向锁定按钮焦点节点（锁定态唤出后聚焦，OK 解锁）。
+  final FocusNode lockFocusNode = FocusNode(debugLabel: 'player-lock-btn');
+
   /// 构造（缺省为「未开播」初始态）。
   PlayerControlsController({
     this.title,
@@ -671,6 +677,13 @@ class PlayerControlsController extends ChangeNotifier {
   }
 
   // ── 内部工具 ─────────────────────────────────────────
+
+  @override
+  void dispose() {
+    playFocusNode.dispose();
+    lockFocusNode.dispose();
+    super.dispose();
+  }
 
   static String formatTime(int ms) {
     final int totalSec = ms ~/ 1000;

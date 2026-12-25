@@ -389,6 +389,21 @@ class _SubscriptionRow extends StatelessWidget {
                 ),
                 if (isActive)
                   const Icon(Icons.check_circle, color: rose, size: 18),
+                // 遥控下提供独立删除入口（触摸仍走左滑 Dismissible / 长按 onDelete）。
+                if (_isRemoteRow(context))
+                  FocusRing(
+                    radius: BorderRadius.circular(VboxRadii.r8),
+                    child: IconButton(
+                      tooltip: '删除订阅',
+                      iconSize: 20,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                          minWidth: 36, minHeight: 36),
+                      onPressed: onDelete,
+                      icon: Icon(Icons.delete_outline,
+                          color: theme.colorScheme.error),
+                    ),
+                  ),
               ],
             ),
             ),
@@ -396,6 +411,15 @@ class _SubscriptionRow extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+bool _isRemoteRow(BuildContext context) {
+  try {
+    return Provider.of<UiFormController>(context, listen: false).modality ==
+        InputModality.remote;
+  } catch (_) {
+    return false;
   }
 }
 

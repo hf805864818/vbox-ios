@@ -338,6 +338,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   /// 页面根焦点节点（遥控键位入口；控制栏子控件聚焦后，方向 / OK 交框架）。
   final FocusNode _keyFocusNode = FocusNode(debugLabel: 'player-root-key');
 
+  /// 错误态「重试」按钮焦点（错误出现时显式 requestFocus）。
+  final FocusNode _retryFocusNode = FocusNode(debugLabel: 'player-retry');
+  bool _retryFocusRequested = false;
+
   /// 手势提示浮层数据（非 null 时显示 `PlayerGestureHud`）。
   GestureAdjustment? _gestureHud;
 
@@ -564,6 +568,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           autofocus: true,
           maxLength: 100,
           hintText: '输入弹幕内容',
+          restoreFocusOnSubmit: false,
           // 遥控 OK/软键盘回车直接发送（不必方向键移到按钮）。
           onSubmitted: (String v) => Navigator.of(ctx).pop(v.trim()),
           decoration: const InputDecoration(hintText: '输入弹幕内容'),
@@ -899,6 +904,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           keyboardType: TextInputType.url,
           textInputAction: TextInputAction.done,
           actionHint: '完成',
+          restoreFocusOnSubmit: false,
           onSubmitted: (String v) => Navigator.of(ctx).pop(v.trim()),
           decoration: const InputDecoration(
             hintText: '字幕文件地址（.srt / .vtt / .ass）',
@@ -2174,11 +2180,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         }
         return KeyEventResult.handled;
       }
-      // mediaStop：无停止回调（播放器只暴露 play/pause/togglePlay），
-      // 映射为「暂停」并返回 ignored 之外的 handled 以免穿透。
-      if (_controls.onTogglePlay != null && _controls.isPlaying) {
-        _controls.togglePlay();
-      }
+      // mediaStop：真正停止语义（暂停 + 回零 + 弹幕归零）。
+      unawaited(_remoteStop());
       return KeyEventResult.handled;
     }
 
@@ -2186,11 +2189,22 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final bool isDpad = dpadKeys.contains(key);
     if (!isOk && !isDpad) return KeyEventResult.ignored;
 
-    // 锁定态：任何方向键 / OK 只唤出锁按钮（与触摸点击屏幕一致）。
+    // 锁定态：OK 直接解锁；方向键唤出锁按钮并聚焦它（不再把 OK 吞掉导致永远解不开）。
     if (locked) {
-      if (isOk || isDpad) {
-        // 借 _toggleControls 的锁定态分支：显示 3s 锁按钮。
-        _toggleControls();
+      if (isOk) {
+        if (key == LogicalKeyboardKey.select && event is KeyRepeatEvent) {
+          return KeyEventResult.handled;
+        }
+        unawaited(_toggleOrientationLock());
+        return KeyEventResult.handled;
+      }
+      if (isDpad) {
+        if (!_lockButtonVisible) _toggleControls();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _controls.orientationLocked) {
+            _controls.lockFocusNode.requestFocus();
+          }
+        });
         return KeyEventResult.handled;
       }
       return KeyEventResult.ignored;
@@ -2199,16 +2213,28 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     // 面板打开 / 焦点已在控制层子控件（按钮、滑杆、列表项）上：
     // 方向键 / OK 全部交给框架做焦点导航与激活，不抢做 seek。
     if (panelOpen) return KeyEventResult.ignored;
-    if (!onRoot) return KeyEventResult.ignored;
 
-    // 控制栏隐藏：方向键 / OK 先唤出控制栏。
+    // 控制栏隐藏：任意方向键 / OK（不论当前焦点是否滞留在其它角落）先唤出控制栏并聚焦播放键。
     if (!_controlsVisible) {
-      _toggleControls();
-      return KeyEventResult.handled;
+      if (isOk || isDpad) {
+        _showControls();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _controlsVisible && _isRemote) {
+            _controls.playFocusNode.requestFocus();
+          }
+        });
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
     }
 
-    // 控制栏可见：OK / Enter 交框架激活当前焦点控件（返回 ignored）。
-    if (isOk) return KeyEventResult.ignored;
+    if (!onRoot) return KeyEventResult.ignored;
+
+    // 控制栏可见、焦点在根节点：OK 聚焦到播放/暂停按钮（不再 ignored 空转）。
+    if (isOk) {
+      _controls.playFocusNode.requestFocus();
+      return KeyEventResult.handled;
+    }
 
     if (key == LogicalKeyboardKey.arrowLeft) {
       if (event is KeyDownEvent) {
@@ -2244,6 +2270,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   void dispose() {
     _controls.removeListener(_onControlsPanelStateChanged);
     _keyFocusNode.dispose();
+    _retryFocusNode.dispose();
     _nativeLogSub?.cancel();
     _nativeLogSub = null;
     _hideTimer?.cancel();
@@ -2295,6 +2322,17 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         if (mounted) setState(_syncDanmakuController);
       });
     }
+    // 错误态显式聚焦「重试」（autofocus 在 scope 已有焦点时会被 Flutter 丢弃）。
+    if (_errorMessage != null && !_retryFocusRequested && _isRemote) {
+      _retryFocusRequested = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _errorMessage != null) {
+          _retryFocusNode.requestFocus();
+        }
+      });
+    } else if (_errorMessage == null) {
+      _retryFocusRequested = false;
+    }
     // 返回两级：控制栏 / 面板显示时先收起，再按一次才退出页面。
     // 控件显隐变化由 [_controlsVisible] / [_panelOpenCached] 驱动重建 canPop。
     final bool canPop = !_controlsVisible && !_panelOpenCached;
@@ -2330,10 +2368,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         },
         onStop: () => unawaited(_remoteStop()),
         onSeek: (int deltaSeconds) {
-          if (_controlsVisible) _remoteSeek(deltaSeconds * 1000);
+          _showControls();
+          _remoteSeek(deltaSeconds * 1000);
         },
         child: Focus(
         focusNode: _keyFocusNode,
+        skipTraversal: true,
         // 不再 autofocus：初始焦点交给控制层「播放/暂停」按钮（remote 模态由
         // _PlayButton 的 autofocus 声明）。根节点仅作 onKeyEvent 监听（canRequestFocus
         // 仍为 true 以便媒体键/控制栏隐藏时的唤出键能冒泡到它）。
@@ -2364,7 +2404,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           child: Stack(
             fit: StackFit.expand,
             children: <Widget>[
-              PlayerControlsView(
+              ExcludeFocus(
+                excluding: _errorMessage != null,
+                child: PlayerControlsView(
                 controller: _controls,
                 lockButtonVisible: _lockButtonVisible,
                 controlsVisible: _controlsVisible,
@@ -2404,6 +2446,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     colorMode: _danmaku.colorMode,
                   );
                 },
+                ),
               ),
               // C-08 字幕浮层（随时间更新；不拦截手势；样式随 UI-F5 设置）。
               if (_controls.showSubtitle &&
@@ -2435,6 +2478,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 Positioned.fill(
                   child: PlayerErrorWithLogsView(
                     message: _errorMessage!,
+                    retryFocusNode: _retryFocusNode,
                     logs: _playerLogs,
                     onRetry: () => unawaited(_retry()),
                     onBack: () => Navigator.of(context).maybePop(),
@@ -2582,6 +2626,7 @@ class _PlayerDebugOverlay extends StatelessWidget {
                 ),
                 child: RemoteScrollable(
                   axis: Axis.vertical,
+                  takeFocusWhenEmpty: true,
                   child: ListView.builder(
                   padding: const EdgeInsets.fromLTRB(6, 6, 28, 6),
                   itemCount: logs.length,

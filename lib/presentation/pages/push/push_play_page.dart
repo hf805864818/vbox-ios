@@ -455,23 +455,33 @@ class _PushPlayPageState extends State<PushPlayPage> {
             ),
           ),
           const SizedBox(width: VboxSpacing.sm),
-          // 遥控：整卡已是 FocusableTap（OK 即播放/详情），右侧播放按钮不再
-          // 作为第二个焦点停靠点（ExcludeFocus 仅作用于焦点遍历，点击不变）。
-          _isRemote(context)
-              ? ExcludeFocus(
-                  child: IconButton(
-                    tooltip: '播放',
-                    iconSize: 32,
-                    onPressed: () => _playItem(item),
-                    icon: Icon(Icons.play_circle_fill, color: scheme.primary),
-                  ),
-                )
-              : IconButton(
-                  tooltip: '播放',
-                  iconSize: 32,
-                  onPressed: () => _playItem(item),
-                  icon: Icon(Icons.play_circle_fill, color: scheme.primary),
-                ),
+          // 遥控：整卡已是 FocusableTap（OK 即播放/详情），播放图标不再作为第二个
+          // 焦点停靠点；另提供独立可聚焦的删除小按钮（OK 一键删除，无需长按）。
+          if (_isRemote(context)) ...<Widget>[
+            ExcludeFocus(
+              child: IconButton(
+                tooltip: '播放',
+                iconSize: 32,
+                onPressed: () => _playItem(item),
+                icon: Icon(Icons.play_circle_fill, color: scheme.primary),
+              ),
+            ),
+            FocusRing(
+              radius: BorderRadius.circular(VboxRadii.r8),
+              child: IconButton(
+                tooltip: '删除',
+                iconSize: 22,
+                onPressed: () => unawaited(_confirmRemoveOne(item)),
+                icon: Icon(Icons.delete_outline, color: scheme.error),
+              ),
+            ),
+          ] else
+            IconButton(
+              tooltip: '播放',
+              iconSize: 32,
+              onPressed: () => _playItem(item),
+              icon: Icon(Icons.play_circle_fill, color: scheme.primary),
+            ),
         ],
       ),
     );
@@ -486,7 +496,7 @@ class _PushPlayPageState extends State<PushPlayPage> {
               child: FocusableTap(
                 onTap: () => _playItem(item),
                 borderRadius: BorderRadius.circular(VboxRadii.r12),
-                semanticLabel: '${item.title}，播放；长按 OK 删除',
+                semanticLabel: '${item.title}，播放',
                 child: content,
               ),
             )
@@ -578,17 +588,13 @@ class _PushPlayPageState extends State<PushPlayPage> {
   /// 长按删除确认（对齐 iOS `contextMenu` 删除）。
   bool _deleteDialogOpen = false;
 
-  /// 遥控卡片键位：长按 OK 的重复事件（KeyRepeatEvent）或菜单键 → 删除确认。
-  /// 首下 KeyDown 不拦截（交给 FocusableTap 走播放）。
+  /// 遥控卡片键位：菜单键（contextMenu）→ 删除确认（不用长按 OK —— 首下
+  /// KeyDown 会被 Shortcuts ActivateIntent 立即触发播放，长按根本来不及）。
   KeyEventResult _onCardRemoteKey(KeyEvent event, PushPlayItem item) {
     if (_deleteDialogOpen) return KeyEventResult.ignored;
-    final LogicalKeyboardKey k = event.logicalKey;
-    final bool isOkKey = k == LogicalKeyboardKey.select ||
-        k == LogicalKeyboardKey.gameButtonA;
-    final bool longPressOk = event is KeyRepeatEvent && isOkKey;
     final bool menuKey = event is KeyDownEvent &&
-        k == LogicalKeyboardKey.contextMenu;
-    if (!longPressOk && !menuKey) return KeyEventResult.ignored;
+        event.logicalKey == LogicalKeyboardKey.contextMenu;
+    if (!menuKey) return KeyEventResult.ignored;
     unawaited(_confirmRemoveOne(item));
     return KeyEventResult.handled;
   }

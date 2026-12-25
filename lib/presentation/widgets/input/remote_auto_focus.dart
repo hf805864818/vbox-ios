@@ -1,14 +1,13 @@
-/// 输入适配 · 全局首焦兜底（P1 修复：push 路由/弹层打开后自动把焦点落到首个可聚焦项）。
+/// 输入适配 · 全局首焦兜底（remote 下新路由/弹层打开时自动落到首个可聚焦项）。
 ///
-/// 背景：`RemoteScope` 只包了首页壳层；`Navigator.push` 出去的页面与弹层不在其
-/// 子树内，且多数页面没有显式 `autofocus` → 打开后没有任何焦点，方向键无落点。
-///
-/// 方案：包在 `MaterialApp.builder`（位于 Navigator 之上、覆盖所有路由与弹层）：
-///   · 仅 `InputModality.remote` 生效；
-///   · 监听 `FocusManager`：当 primaryFocus 变成 `FocusScopeNode`（即路由/弹层
-///     刚打开、还没有任何真实控件聚焦）时，在下一帧把焦点交给该 scope 的
-///     `traversalDescendants` 中第一个可聚焦节点；
-///   · 用户已聚焦真实控件时不动，绝不抢焦点。
+/// 规则（防抢焦）：
+///   1. 仅 `InputModality.remote` 生效；
+///   2. 只在 `primaryFocus` 落在 `FocusScopeNode`（尚无具体叶子焦点）时介入；
+///      若用户刚刚因软键盘收起 / IME `unfocus()` 而离开输入框（上一个具体焦点是
+///      文本输入框）且仍在同一 scope → **不抢回第一项**；
+///   3. 候选节点必须 `canRequestFocus && !skipTraversal`、所属 `ModalRoute.isCurrent`
+///      （不能落到被弹层盖住的底层路由）、不在 `Offstage(offstage:true)` 下；
+///   4. scope 有记忆 `focusedChild` 时优先恢复该记忆链，否则选首个合格候选。
 library;
 
 import 'package:flutter/material.dart';
@@ -29,6 +28,8 @@ class RemoteAutoFocus extends StatefulWidget {
 }
 
 class _RemoteAutoFocusState extends State<RemoteAutoFocus> {
+  FocusScopeNode? _lastScope;
+  bool _lastLeafWasTextInput = false;
   bool _scheduled = false;
 
   @override
@@ -56,7 +57,12 @@ class _RemoteAutoFocusState extends State<RemoteAutoFocus> {
   void _onFocusChange() {
     if (!mounted || _scheduled) return;
     final FocusNode? p = FocusManager.instance.primaryFocus;
-    if (p != null && p is! FocusScopeNode) return;
+    if (p != null && p is! FocusScopeNode) {
+      // 具体叶子焦点：更新记忆标志与所在 scope，不干预。
+      _lastScope = p.nearestScope;
+      _lastLeafWasTextInput = _isTextInput(p.context);
+      return;
+    }
     _scheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scheduled = false;
@@ -68,17 +74,64 @@ class _RemoteAutoFocusState extends State<RemoteAutoFocus> {
     if (!mounted || !_remote) return;
     final FocusNode? p = FocusManager.instance.primaryFocus;
     if (p != null && p is! FocusScopeNode) return;
-    final FocusScopeNode scope =
-        p is FocusScopeNode ? p : FocusManager.instance.rootScope;
+    if (p is! FocusScopeNode) return; // null：首帧前，不盲用 rootScope 乱序挑。
+    final FocusScopeNode scope = p;
+
+    // 文本输入框收起键盘导致的 scope 内 unfocus（同 scope）→ 保持不动。
+    final bool sameScope = identical(_lastScope, scope);
+    if (sameScope && _lastLeafWasTextInput) return;
+
+    _lastScope = scope;
+    _lastLeafWasTextInput = false;
+
+    // 优先恢复 scope 记忆的子焦点。
+    final FocusNode? remembered = scope.focusedChild;
+    if (remembered != null &&
+        !identical(remembered, scope) &&
+        _isGoodCandidate(remembered)) {
+      remembered.requestFocus();
+      return;
+    }
+
     for (final FocusNode n in scope.traversalDescendants) {
       if (identical(n, scope)) continue;
-      if (!n.canRequestFocus || n.context == null) continue;
-      // 跳过 scope 自身与不可见节点。
-      final BuildContext? c = n.context;
-      if (c == null || !c.mounted) continue;
+      if (!_isGoodCandidate(n)) continue;
       n.requestFocus();
       return;
     }
+  }
+
+  static bool _isGoodCandidate(FocusNode n) {
+    if (!n.canRequestFocus || n.skipTraversal) return false;
+    final BuildContext? c = n.context;
+    if (c == null || !c.mounted) return false;
+    final ModalRoute<dynamic>? route = ModalRoute.of(c);
+    if (route != null && !route.isCurrent) return false;
+    // 排除 Offstage(offstage:true) 祖先下的节点。
+    bool offstage = false;
+    c.visitAncestorElements((Element el) {
+      final Widget w = el.widget;
+      if (w is Offstage && w.offstage) {
+        offstage = true;
+        return false;
+      }
+      return true;
+    });
+    return !offstage;
+  }
+
+  static bool _isTextInput(BuildContext? c) {
+    if (c == null) return false;
+    if (c.widget is EditableText || c.widget is TextField) return true;
+    bool found = false;
+    c.visitAncestorElements((Element el) {
+      if (el.widget is EditableText || el.widget is TextField) {
+        found = true;
+        return false;
+      }
+      return true;
+    });
+    return found;
   }
 
   @override

@@ -51,7 +51,7 @@ class RemoteStopIntent extends Intent {
   const RemoteStopIntent();
 }
 
-/// 遥控全局作用域（仅 `InputModality.remote` 下包裹）。
+/// 遥控全局作用域（仅在 `InputModality.remote` 下激活遥控行为；包装常驻以支持首键升级当帧生效）。
 class RemoteScope extends StatelessWidget {
   /// 构造。
   const RemoteScope({
@@ -86,45 +86,36 @@ class RemoteScope extends StatelessWidget {
   /// 快进(+)/快退(-) 秒数（可选）。
   final ValueChanged<int>? onSeek;
 
-  @override
-  Widget build(BuildContext context) {
-    bool remote;
+  bool _isRemote(BuildContext context) {
     try {
-      remote = context.select<UiFormController, bool>(
+      return context.select<UiFormController, bool>(
         (UiFormController c) => c.modality == InputModality.remote,
       );
     } catch (_) {
-      remote = false;
+      return false;
     }
-    if (!remote) return child;
+  }
 
+  @override
+  Widget build(BuildContext context) {
+    final bool remote = _isRemote(context);
+    // 注意：Shortcuts / Focus 常驻挂载（remote 未开启时 _buildShortcuts 只保留
+    // 与默认一致的激活映射，返回键/媒体键不处理）→ 首键升级模态的**同一帧**按键
+    // 就能被处理，不必等下一帧 rebuild。
     return Builder(
       builder: (BuildContext scopeContext) {
         return Shortcuts(
-          shortcuts: _buildShortcuts(),
+          shortcuts: _buildShortcuts(remote),
           child: Actions(
-            actions: _buildActions(scopeContext),
+            actions: _buildActions(),
             child: FocusTraversalGroup(
               policy: ReadingOrderTraversalPolicy(),
               child: Focus(
                 autofocus: false,
                 canRequestFocus: false,
                 skipTraversal: true,
-                onKeyEvent: (FocusNode node, KeyEvent event) {
-                  if (onSeek == null) return KeyEventResult.ignored;
-                  if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
-                    return KeyEventResult.ignored;
-                  }
-                  if (event.logicalKey == LogicalKeyboardKey.mediaFastForward) {
-                    onSeek!(10);
-                    return KeyEventResult.handled;
-                  }
-                  if (event.logicalKey == LogicalKeyboardKey.mediaRewind) {
-                    onSeek!(-10);
-                    return KeyEventResult.handled;
-                  }
-                  return KeyEventResult.ignored;
-                },
+                onKeyEvent: (FocusNode node, KeyEvent event) =>
+                    _onKey(scopeContext, node, event),
                 child: child,
               ),
             ),
@@ -134,21 +125,71 @@ class RemoteScope extends StatelessWidget {
     );
   }
 
-  /// 只注册非空回调对应的快捷键，避免内层 RemoteScope（如播放器页只接了
-  /// toolsMenu/seek）把媒体键映射到空回调而吞掉事件（外层层级还有全局 RemoteScope）。
-  Map<ShortcutActivator, Intent> _buildShortcuts() {
+  /// 内层 Focus（位于 primaryFocus 冒泡链、且比 Shortcuts 的 Focus 更靠内）：
+  /// - Back（goBack / browserBack / escape）在此直接处理并只在上层有路由时消费
+  ///   （避免 Shortcuts 把 DismissIntent 交给 ModalRoute 内 disabled 的
+  ///   `_DismissModalAction` 而吞掉返回；首页根路由 canPop=false 时返回 ignored，
+  ///   交系统 Activity 退出）。
+  /// - 媒体快进/快退（FF/RW）回调存在时消费。
+  KeyEventResult _onKey(BuildContext scopeContext, FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    if (!_isRemoteNow(scopeContext)) return KeyEventResult.ignored;
+
+    final LogicalKeyboardKey key = event.logicalKey;
+    final bool isBack = key == LogicalKeyboardKey.goBack ||
+        key == LogicalKeyboardKey.browserBack ||
+        key == LogicalKeyboardKey.escape;
+    if (isBack) {
+      if (event is! KeyDownEvent) return KeyEventResult.handled;
+      final BuildContext focusCtx =
+          FocusManager.instance.primaryFocus?.context ?? scopeContext;
+      final NavigatorState? nav =
+          Navigator.maybeOf(focusCtx) ?? Navigator.maybeOf(scopeContext);
+      if (nav != null && nav.canPop()) {
+        nav.maybePop();
+      }
+      // 有路由可 pop → handled；根路由（首页）不消费，交系统退出。
+      return KeyEventResult.handled;
+    }
+
+    if (onSeek != null &&
+        (key == LogicalKeyboardKey.mediaFastForward ||
+            key == LogicalKeyboardKey.mediaRewind)) {
+      onSeek!(key == LogicalKeyboardKey.mediaFastForward ? 10 : -10);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  bool _isRemoteNow(BuildContext context) {
+    try {
+      return Provider.of<UiFormController>(context, listen: false).modality ==
+          InputModality.remote;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Map<ShortcutActivator, Intent> _buildShortcuts(bool remote) {
     final Map<ShortcutActivator, Intent> map = <ShortcutActivator, Intent>{
-      const SingleActivator(LogicalKeyboardKey.select): const ActivateIntent(),
-      const SingleActivator(LogicalKeyboardKey.enter): const ActivateIntent(),
-      const SingleActivator(LogicalKeyboardKey.numpadEnter): const ActivateIntent(),
-      const SingleActivator(LogicalKeyboardKey.gameButtonA): const ActivateIntent(),
-      const SingleActivator(LogicalKeyboardKey.goBack): const DismissIntent(),
-      const SingleActivator(LogicalKeyboardKey.browserBack): const DismissIntent(),
-      const SingleActivator(LogicalKeyboardKey.escape): const DismissIntent(),
+      // includeRepeats:false —— 长按 OK 不会连开多个详情页/重复开关弹窗。
+      const SingleActivator(LogicalKeyboardKey.select, includeRepeats: false):
+          ActivateIntent(),
+      const SingleActivator(LogicalKeyboardKey.enter, includeRepeats: false):
+          ActivateIntent(),
+      const SingleActivator(LogicalKeyboardKey.numpadEnter, includeRepeats: false):
+          ActivateIntent(),
+      const SingleActivator(LogicalKeyboardKey.gameButtonA, includeRepeats: false):
+          ActivateIntent(),
     };
+    if (!remote) return map;
+    // 注意：Back 不走 DismissIntent Shortcuts（ModalRoute 的 disabled
+    // DismissIntent Action 会拦截），统一由上方 Focus.onKeyEvent 处理。
     if (onToolsMenu != null) {
-      map[const SingleActivator(LogicalKeyboardKey.contextMenu)] =
-          const OpenToolsMenuIntent();
+      map[const SingleActivator(LogicalKeyboardKey.contextMenu,
+          includeRepeats: false)] = const OpenToolsMenuIntent();
     }
     if (onPlayPause != null) {
       map[const SingleActivator(LogicalKeyboardKey.mediaPlayPause)] =
@@ -173,10 +214,8 @@ class RemoteScope extends StatelessWidget {
     return map;
   }
 
-  Map<Type, Action<Intent>> _buildActions(BuildContext scopeContext) {
-    final Map<Type, Action<Intent>> map = <Type, Action<Intent>>{
-      DismissIntent: _RemoteDismissAction(scopeContext),
-    };
+  Map<Type, Action<Intent>> _buildActions() {
+    final Map<Type, Action<Intent>> map = <Type, Action<Intent>>{};
     if (onToolsMenu != null) {
       map[OpenToolsMenuIntent] = CallbackAction<OpenToolsMenuIntent>(
         onInvoke: (OpenToolsMenuIntent _) {
@@ -219,26 +258,5 @@ class RemoteScope extends StatelessWidget {
       );
     }
     return map;
-  }
-}
-
-/// `DismissIntent`：逐层返回（弹层 → 页面），不越权退出 App。
-class _RemoteDismissAction extends Action<DismissIntent> {
-  _RemoteDismissAction(this.context);
-
-  final BuildContext context;
-
-  @override
-  Object? invoke(DismissIntent intent) {
-    // 优先用当前焦点节点所在路由的 Navigator（弹层/二级页 → 逐层 pop）。
-    final BuildContext? focusCtx = FocusManager.instance.primaryFocus?.context;
-    final NavigatorState? nav =
-        (focusCtx != null ? Navigator.maybeOf(focusCtx) : null) ??
-            Navigator.maybeOf(context);
-    if (nav != null && nav.canPop()) {
-      nav.maybePop();
-      return null;
-    }
-    return null;
   }
 }

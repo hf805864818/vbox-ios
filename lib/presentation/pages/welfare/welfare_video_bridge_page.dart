@@ -430,7 +430,11 @@ class _WelfareVideoBridgePageState extends State<WelfareVideoBridgePage> {
       appBar: AppBar(title: const Text('播放'), centerTitle: true),
       body: Stack(
         children: <Widget>[
-          _body(context),
+          // 页内浮层打开时背景控件不参与焦点遍历（防止方向键/OK 穿模触发底层按钮）。
+          ExcludeFocus(
+            excluding: panelOpen || _isResolvingURL || _resolveError != null,
+            child: _body(context),
+          ),
           if (_showLinePanel && _lines.length > 1) _panelBarrier(false),
           if (_showSelectPanel && _currentEpisodes.length > 1)
             _panelBarrier(true),

@@ -54,35 +54,62 @@ class PlayerProgressBar extends StatefulWidget {
 }
 
 class _PlayerProgressBarState extends State<PlayerProgressBar> {
-  /// 拖拽/方向键调整中的本地预览值（null 表示未在调整，跟随外部进度）。
+  /// 拖拽/方向键调整中的本地预览值（null 表示未在调整）。
   double? _dragValue;
+
+  /// 已提交、等待外部 positionMs 追上的目标值（防进度条闪回旧值）。
+  double? _pendingSeekMs;
 
   /// 遥控方向键 ±5s 的防抖提交定时器。
   Timer? _commitTimer;
 
+  /// 外部进度未及时追上来时的兜底清理定时器。
+  Timer? _pendingTimer;
+
+  /// 直接挂给 Slider 的焦点节点（HardwareKeyboard 预处理器捕获 ←/→，
+  /// 先于 Slider 内部 Shortcuts 的 5% 步长调节消费）。
+  final FocusNode _sliderFocusNode = FocusNode(debugLabel: 'player-progress-slider');
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_handleHardwareKey);
+  }
+
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
     _commitTimer?.cancel();
+    _pendingTimer?.cancel();
+    _sliderFocusNode.dispose();
     super.dispose();
   }
 
   @override
   void didUpdateWidget(covariant PlayerProgressBar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // 切集/切换视频后旧预览值作废（新 duration 可能不同）。
     if (oldWidget.durationMs != widget.durationMs) {
       _commitTimer?.cancel();
+      _pendingTimer?.cancel();
+      _dragValue = null;
+      _pendingSeekMs = null;
+      return;
+    }
+    // 外部进度追上目标（±1.5s 内）→ 清掉预览/待定值。
+    final double? pending = _pendingSeekMs;
+    if (pending != null && (widget.positionMs - pending).abs() <= 1500) {
+      _pendingTimer?.cancel();
+      _pendingSeekMs = null;
       _dragValue = null;
     }
   }
 
-  /// 方向键在 Slider 上左右移动时：直接 ±5s 预览并防抖提交（不依赖不同
-  /// 平台 Slider 的键盘步进 / onChangeEnd 行为差异）。
-  KeyEventResult _onSliderKey(FocusNode node, KeyEvent event) {
-    if (widget.isLive || widget.durationMs <= 0) return KeyEventResult.ignored;
-    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
-      return KeyEventResult.ignored;
-    }
+  /// 早期硬件键 handler（先于 focus 链与 Slider 内部 Shortcuts）：
+  /// 仅当进度条滑块自身持有焦点时把 ←/→ 解释为 ±5s 预览 + 防抖提交。
+  bool _handleHardwareKey(KeyEvent event) {
+    if (!_sliderFocusNode.hasFocus) return false;
+    if (widget.isLive || widget.durationMs <= 0) return false;
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return false;
     final LogicalKeyboardKey k = event.logicalKey;
     final int delta;
     if (k == LogicalKeyboardKey.arrowLeft) {
@@ -90,7 +117,7 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
     } else if (k == LogicalKeyboardKey.arrowRight) {
       delta = 5000;
     } else {
-      return KeyEventResult.ignored;
+      return false;
     }
     final double max = widget.durationMs.toDouble();
     final double base = _dragValue ?? widget.positionMs.toDouble();
@@ -100,13 +127,28 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
     _commitTimer = Timer(const Duration(milliseconds: 180), () {
       if (mounted) _commit(next);
     });
-    return KeyEventResult.handled;
+    return true; // 消费，阻止 Slider 默认步进。
   }
 
   void _commit(double v) {
     final double max = widget.durationMs > 0 ? widget.durationMs.toDouble() : 1.0;
     final double clamped = v.clamp(0.0, max);
-    setState(() => _dragValue = null);
+    if (mounted) {
+      setState(() {
+        _dragValue = null;
+        _pendingSeekMs = clamped;
+      });
+    }
+    // 超时兜底清理（防极端情况下 positionMs 未追上导致卡在某预览值）。
+    _pendingTimer?.cancel();
+    _pendingTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted && _pendingSeekMs == clamped) {
+        setState(() {
+          _pendingSeekMs = null;
+          _dragValue = null;
+        });
+      }
+    });
     widget.onSeek?.call(clamped.round());
   }
 
@@ -122,8 +164,10 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
     final bool landscape = form.isLandscape;
     final double max = seekable ? durationMs.toDouble() : 1.0;
     final double value = seekable
-        ? (_dragValue ?? positionMs.toDouble()).clamp(0.0, max)
+        ? (_dragValue ?? _pendingSeekMs ?? positionMs.toDouble()).clamp(0.0, max)
         : 0.0;
+    final int shownPositionMs =
+        (_dragValue ?? _pendingSeekMs ?? positionMs.toDouble()).round();
     final double buffered =
         seekable ? (bufferedMs / max).clamp(0.0, 1.0) : 0.0;
 
@@ -135,7 +179,7 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
       child: Row(
         children: <Widget>[
           _TimeLabel(
-            text: _fmt(positionMs),
+            text: _fmt(shownPositionMs),
             landscape: landscape,
           ),
           Expanded(
@@ -157,17 +201,11 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
               ),
               child: _focusRing(
                 context,
-                Focus(
-                  canRequestFocus: false,
-                  skipTraversal: true,
-                  onKeyEvent: _onSliderKey,
-                  child: Slider(
+                Slider(
+                  focusNode: _sliderFocusNode,
                   value: value,
                   max: max,
                   secondaryTrackValue: seekable ? buffered : null,
-                  // 方向键/OK/拖拽调整：先用本地预览值刷新显示，松手/确定
-                  // （onChangeEnd）再提交 seek（原实现 onChanged 空闭包 → 遥控
-                  // 方向键调了值但看不到也提交不了）。
                   onChanged: seekable
                       ? (double v) {
                           if (_dragValue != v) setState(() => _dragValue = v);
@@ -176,7 +214,6 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
                   onChangeEnd: seekable && onSeek != null
                       ? (double v) => _commit(v)
                       : null,
-                  ),
                 ),
               ),
             ),

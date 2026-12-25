@@ -177,7 +177,7 @@ void main() {
       await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump();
       expect(form.modality, InputModality.remote);
-      expect(form.env.isTv, isTrue);
+      expect(form.env.isTv, isFalse); // 提升模态不改 isTv 版式基底
     });
   });
 

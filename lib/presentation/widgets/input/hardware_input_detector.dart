@@ -130,6 +130,26 @@ class _HardwareInputDetectorState extends State<HardwareInputDetector> {
     super.dispose();
   }
 
+  /// 用户触摸屏幕时取消「按键提升的遥控模态」覆盖（手机上恢复触摸模态）。
+  void _onPointerDown(PointerDownEvent _) {
+    try {
+      final UiFormController form =
+          Provider.of<UiFormController>(context, listen: false);
+      if (form.modalityOverride != null) {
+        form.setModalityOverride(InputModality.touch);
+        unawaited(PrefsManager.instance
+            .set(HardwareInputDetector.prefKey, 'touch')
+            .catchError((Object _) {}));
+      }
+    } catch (_) {
+      // 无 Provider / 存储未初始化 → 忽略。
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) => Listener(
+        onPointerDown: _onPointerDown,
+        behavior: HitTestBehavior.translucent,
+        child: widget.child,
+      );
 }

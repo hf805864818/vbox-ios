@@ -485,15 +485,14 @@ class _ChannelCard extends StatelessWidget {
       ),
     );
     if (_isRemote(context) && onLongPress != null) {
-      // 遥控长按 OK：首次 KeyDown 由 InkWell 激活 onTap；按住产生的
-      // KeyRepeatEvent 触发一次 EPG（onLongPress）。
+      // 遥控节目单（EPG）：按菜单键（contextMenu）单次触发（不用长按 OK：
+      // 首下 KeyDown 会先激活频道卡 InkWell 弹出播放弹窗，抢走焦点）。
       card = Focus(
         canRequestFocus: false,
         skipTraversal: true,
         onKeyEvent: (FocusNode node, KeyEvent event) {
-          if (event is KeyRepeatEvent &&
-              (event.logicalKey == LogicalKeyboardKey.select ||
-                  event.logicalKey == LogicalKeyboardKey.gameButtonA)) {
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.contextMenu) {
             onLongPress!();
             return KeyEventResult.handled;
           }

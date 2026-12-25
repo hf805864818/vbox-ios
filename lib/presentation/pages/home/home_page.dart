@@ -78,18 +78,7 @@ class _VboxHomePageState extends State<VboxHomePage> with VboxLifecycleMixin {
     } else {
       unawaited(_loadSites());
     }
-    // remote 模态：首帧后把焦点落到搜索入口（可见焦点环）。
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      try {
-        final UiFormController form = context.read<UiFormController>();
-        if (form.modality == InputModality.remote) {
-          _searchFocus.requestFocus();
-        }
-      } catch (_) {
-        // 宿主未注入 Provider（测试）→ 忽略。
-      }
-    });
+    // 初始首焦统一由 didChangeDependencies（带 scope/空焦点检查）负责，避免重复抢焦。
   }
 
   @override
@@ -136,7 +125,14 @@ class _VboxHomePageState extends State<VboxHomePage> with VboxLifecycleMixin {
   }
 
   /// 回到豆瓣默认内容（A9）。
-  void _backToDouban() => setState(() => _siteKey = null);
+  void _backToDouban() {
+    setState(() => _siteKey = null);
+    // 切回豆瓣分支后把焦点落到可见的搜索入口（ExcludeFocus 已把隐藏分支焦点剔除）。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _searchFocus.requestFocus();
+    });
+  }
 
   Future<void> _switchSource() async {
     if (_sites.isEmpty) {
@@ -173,27 +169,33 @@ class _VboxHomePageState extends State<VboxHomePage> with VboxLifecycleMixin {
           index: doubanMode ? 0 : 1,
           children: <Widget>[
             // 豆瓣态（zIndex 0）：顶栏 + 豆瓣推荐。
-            Column(
-              children: <Widget>[
-                _buildTopBar(context),
-                Expanded(
-                  // 对齐 iOS `DoubanHomeView`：首页豆瓣条目点击即
-                  // `triggerSearch(title)` 进入搜索页按标题搜索。
-                  child: DoubanHomeView(
-                    onSubjectTap: (DoubanSubject subject) =>
-                        _openSearchForKey(subject.title),
+            // 非激活分支必须 ExcludeFocus：IndexedStack 只控绘制/命中，
+            // 不控焦点——否则焦点会留在/跑到被覆盖层按钮上（真机自检 P0）。
+            ExcludeFocus(
+              excluding: !doubanMode,
+              child: Column(
+                children: <Widget>[
+                  _buildTopBar(context),
+                  Expanded(
+                    child: DoubanHomeView(
+                      onSubjectTap: (DoubanSubject subject) =>
+                          _openSearchForKey(subject.title),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
             // 站点态（zIndex 1，覆盖豆瓣态）：对齐 iOS `HomeView` 内嵌
             // `SourceDiscoveryView` —— 源名栏 + 分类滑动栏（推荐 + 分类）+
             // 三列海报网格 + 滚动分页，而非豆瓣的大封面轮播 + 推荐横排。
             // 非活跃（豆瓣态）时 `active: false` 常驻但不发起加载。
-            SourceDiscoveryView(
-              initialSiteKey: _siteKey,
-              onDismiss: _backToDouban,
-              active: !doubanMode,
+            ExcludeFocus(
+              excluding: doubanMode,
+              child: SourceDiscoveryView(
+                initialSiteKey: _siteKey,
+                onDismiss: _backToDouban,
+                active: !doubanMode,
+              ),
             ),
           ],
         ),

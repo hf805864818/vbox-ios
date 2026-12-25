@@ -27,6 +27,7 @@ import 'dart:typed_data' show BytesBuilder, Uint8List;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:saver_gallery/saver_gallery.dart';
 
 import '../../../domain/entities/welfare/fuli_models.dart';
@@ -261,9 +262,28 @@ class _WelfareComicReaderPageState extends State<WelfareComicReaderPage> {
   Widget _reader(BuildContext context) {
     return Stack(
       children: <Widget>[
-        // 纯展示列表（子项无 FocusableTap）：takeFocusWhenEmpty 让容器自己可聚焦，
-        // 方向键才能冒泡到这里滚动；OK 仍由 GestureDetector 切换工具栏。
-        RemoteScrollable(
+        // 纯展示列表：takeFocusWhenEmpty 让容器自己可聚焦；焦点在容器上时按
+        // OK 切换工具栏（Focus 监听，GestureDetector 只认触摸）。
+        Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: (FocusNode node, KeyEvent event) {
+            if (event is! KeyDownEvent) return KeyEventResult.ignored;
+            final LogicalKeyboardKey k = event.logicalKey;
+            if (k != LogicalKeyboardKey.select &&
+                k != LogicalKeyboardKey.gameButtonA &&
+                k != LogicalKeyboardKey.enter) {
+              return KeyEventResult.ignored;
+            }
+            final FocusNode? pf = FocusManager.instance.primaryFocus;
+            // 仅当焦点在本阅读区（而非工具栏按钮上）时切工具栏。
+            if (pf == null || !pf.ancestors.contains(node)) {
+              return KeyEventResult.ignored;
+            }
+            _toggleBars();
+            return KeyEventResult.handled;
+          },
+          child: RemoteScrollable(
           takeFocusWhenEmpty: true,
           child: GestureDetector(
             onTap: _toggleBars,
@@ -283,9 +303,12 @@ class _WelfareComicReaderPageState extends State<WelfareComicReaderPage> {
             ),
             ),
           ),
+          ),
         ),
-        // 工具栏（点击切换显示 / 隐藏）。
-        IgnorePointer(
+        // 工具栏（隐藏时用 ExcludeFocus 排除焦点，防止方向键落到不可见按钮上）。
+        ExcludeFocus(
+          excluding: !_showBars,
+          child: IgnorePointer(
           ignoring: !_showBars,
           child: AnimatedOpacity(
             opacity: _showBars ? 1 : 0,
@@ -297,6 +320,7 @@ class _WelfareComicReaderPageState extends State<WelfareComicReaderPage> {
                 _bottomBar(context),
               ],
             ),
+          ),
           ),
         ),
       ],
