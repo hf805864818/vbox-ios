@@ -15,7 +15,10 @@
 /// `fullScreenCover VideoDetailView` 的本地数据模式）。
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../data/datasources/local/push_play_store.dart';
@@ -475,11 +478,17 @@ class _PushPlayPageState extends State<PushPlayPage> {
     return GestureDetector(
       onLongPress: () => _confirmRemoveOne(item),
       child: _isRemote(context)
-          ? FocusableTap(
-              onTap: () => _playItem(item),
-              borderRadius: BorderRadius.circular(VboxRadii.r12),
-              semanticLabel: '${item.title}，播放',
-              child: content,
+          ? Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onKeyEvent: (FocusNode node, KeyEvent e) =>
+                  _onCardRemoteKey(e, item),
+              child: FocusableTap(
+                onTap: () => _playItem(item),
+                borderRadius: BorderRadius.circular(VboxRadii.r12),
+                semanticLabel: '${item.title}，播放；长按 OK 删除',
+                child: content,
+              ),
             )
           : FocusRing(
               radius: BorderRadius.circular(VboxRadii.r12),
@@ -567,26 +576,56 @@ class _PushPlayPageState extends State<PushPlayPage> {
       };
 
   /// 长按删除确认（对齐 iOS `contextMenu` 删除）。
+  bool _deleteDialogOpen = false;
+
+  /// 遥控卡片键位：长按 OK 的重复事件（KeyRepeatEvent）或菜单键 → 删除确认。
+  /// 首下 KeyDown 不拦截（交给 FocusableTap 走播放）。
+  KeyEventResult _onCardRemoteKey(KeyEvent event, PushPlayItem item) {
+    if (_deleteDialogOpen) return KeyEventResult.ignored;
+    final LogicalKeyboardKey k = event.logicalKey;
+    final bool isOkKey = k == LogicalKeyboardKey.select ||
+        k == LogicalKeyboardKey.gameButtonA;
+    final bool longPressOk = event is KeyRepeatEvent && isOkKey;
+    final bool menuKey = event is KeyDownEvent &&
+        k == LogicalKeyboardKey.contextMenu;
+    if (!longPressOk && !menuKey) return KeyEventResult.ignored;
+    unawaited(_confirmRemoveOne(item));
+    return KeyEventResult.handled;
+  }
+
   Future<void> _confirmRemoveOne(PushPlayItem item) async {
-    final bool? confirmed = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('删除推送链接'),
-        content: Text('确定删除「${item.title}」吗？'),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed ?? false) {
-      _resolvedStore.removeItem(item);
+    if (_deleteDialogOpen) return;
+    _deleteDialogOpen = true;
+    try {
+      final bool? confirmed = await showDialog<bool>(
+        context: context,
+        builder: (BuildContext ctx) => AlertDialog(
+          title: const Text('删除推送链接'),
+          content: Text('确定删除「${item.title}」吗？'),
+          actions: <Widget>[
+            FocusRing(
+              radius: BorderRadius.circular(VboxRadii.r8),
+              child: TextButton(
+                autofocus: _isRemote(ctx),
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('取消'),
+              ),
+            ),
+            FocusRing(
+              radius: BorderRadius.circular(VboxRadii.r8),
+              child: TextButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('删除'),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (confirmed ?? false) {
+        _resolvedStore.removeItem(item);
+      }
+    } finally {
+      _deleteDialogOpen = false;
     }
   }
 }
