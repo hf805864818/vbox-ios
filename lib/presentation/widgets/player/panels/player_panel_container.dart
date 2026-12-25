@@ -180,10 +180,11 @@ class _PlayerPanelFocusScopeState extends State<PlayerPanelFocusScope> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _focusFirst());
-    // 面板首项若是异步构建（列表数据到齐），300ms 后再兜底一次（仅当尚无焦点）。
-    Future<void>.delayed(const Duration(milliseconds: 300)).then((_) {
-      if (mounted) _focusFirst();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _focusFirst();
+      // 若首项异步构建（列表数据到齐），再延后一帧兜底一次（用 postFrame 而非
+      // Timer —— 避免 fake_async 测试在 dispose 后报 pending Timer）。
+      WidgetsBinding.instance.addPostFrameCallback((_) => _focusFirst());
     });
   }
 

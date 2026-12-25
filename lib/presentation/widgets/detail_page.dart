@@ -2761,8 +2761,7 @@ class _StillGalleryPageState extends State<_StillGalleryPage> {
     return Scaffold(
       backgroundColor: Colors.black,
       body: Focus(
-        autofocus: _isRemoteNow(context),
-        skipTraversal: true,
+        autofocus: true,
         onKeyEvent: _onKey,
         child: Stack(
           children: <Widget>[
@@ -2834,14 +2833,5 @@ class _StillGalleryPageState extends State<_StillGalleryPage> {
         ),
       ),
     );
-  }
-}
-
-bool _isRemoteNow(BuildContext context) {
-  try {
-    return Provider.of<UiFormController>(context, listen: false).modality ==
-        InputModality.remote;
-  } catch (_) {
-    return false;
   }
 }
