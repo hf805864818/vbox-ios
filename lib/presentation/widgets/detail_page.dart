@@ -51,7 +51,6 @@ import 'cascading_image.dart';
 import 'download/download_overlay_widgets.dart';
 import 'input/input.dart';
 import 'platform_async_image.dart';
-import '../ui_mode/ui_mode.dart';
 
 /// 详情页。
 class DetailPage extends StatefulWidget {
