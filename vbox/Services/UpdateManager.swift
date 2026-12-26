@@ -1,20 +1,20 @@
-import CryptoKit
 import Foundation
 import SwiftUI
 import UIKit
+import CryptoKit
 
-/// 自动更新管理器 — 检查GitHub Releases版本更新，支持APP内下载安装（2026-12 下载链优化版）
+/// 自动更新管理器 — 检查GitHub Releases版本更新，支持APP内下载安装
 ///
-/// 2026-12 优化要点（对齐方案 P0）：
+/// 2026-12 下载链优化版（P0，基于已验证可编译的 URLSessionDownloadDelegate / downloadTask API）：
 /// 1. 候选池换成实测可用的 gh-proxy.com / gh-proxy.org / ghproxy.net（慢备胎）+ 直连 GitHub，
-///    剔除解析失败的 ghfast.top；下载前对主源做并发 64KB 首块竞速，优先用最快源并记忆本次会话最快源。
+///    剔除解析失败的 ghfast.top；成功后记住本次会话最快源（下次优先）。
 /// 2. 版本检查 API 直连失败自动回退加速代理拉 JSON。
-/// 3. 改用流式 URLSession dataTask + OutputStream 边下边写 `.part`（文件名带版本号）→ 切源/失败
-///    真正断点续传（服务端回 206 才追加，回 200 清空重写，杜绝跨包拼接）。
-/// 4. 严格校验响应：非 200/206、text/html、首块 HTML 标签（如 429 文本/HTML 网页）直接判失败切下一源，
-///    绝不把错误文本当成 IPA 显示“下载完成”。
-/// 5. 去掉 120s 总时长硬顶，改「连续 15s 无新字节」看门狗 + 慢速（<10KB/s 持续 12s）切源（带真续传）。
-/// 6. 下完核对文件大小与 GitHub `digest` SHA-256（流式哈希），坏包自动换源重下。
+/// 3. 改用 `.part` 临时文件（文件名带版本号）：切源/失败后已落盘字节保留，下个源带
+///    Range `bytes=<.part大小>-` 续传——服务端回 206 才追加；回 200 清空重写（防拼包损坏）。
+/// 4. 严格校验响应：非 200/206、Content-Type 为 text/html 直接判失败切下一源
+///    （不再把 429 文本/HTML 网页当 IPA 显示“下载完成”）。
+/// 5. 去掉 120s 总时长硬顶（改 3600s），慢速阈值 10KB/s 持续 12s 切源（带真续传）。
+/// 6. 下完用 CryptoKit SHA256 对比 GitHub `digest`，坏包删掉换源重下。
 /// 7. 进度弹窗可展示实时速度、已下载/总 MB 与当前下载源名。
 @MainActor
 class UpdateManager: ObservableObject {
@@ -44,13 +44,13 @@ class UpdateManager: ObservableObject {
     @Published var hasTrollStore = false
     /// 下载弹窗是否已缩小为悬浮图标
     @Published var isMinimized = false
-    /// 新增：实时速度文案（如 `1.2 MB/s` / `120 KB/s`）
+    /// 实时速度文案（如 `1.2 MB/s` / `120 KB/s`）
     @Published var downloadSpeedText: String = ""
-    /// 新增：已下载/总大小文案（如 `12.3 / 89.5 MB`）
+    /// 已下载/总大小文案（如 `12.3 / 89.5 MB`）
     @Published var downloadSizeText: String = ""
-    /// 新增：当前下载源标签
+    /// 当前下载源标签
     @Published var downloadSourceLabel: String = ""
-    /// 新增：阶段提示（「正在选择最快下载源…」/「已切换加速源（断点续传）…」）
+    /// 阶段提示（「已切换加速源（断点续传）…」）
     @Published var downloadStatusHint: String = ""
 
     // B 仓库配置 — APP 从这里检查更新和下载 IPA
@@ -64,19 +64,14 @@ class UpdateManager: ObservableObject {
         ("ghproxy.net", "https://ghproxy.net"),
     ]
 
-    /// 会话内记忆的最快加速源 host（进程内共享，不落盘，避免契约键变动）。
+    /// 会话内记忆的曾经成功加速源 host（不落盘，避免契约键变动）。
     private static var sessionPreferredHost: String?
 
-    /// 429/403 限流冷却截止时间表（key = proxy host 字符串；内存态）。
-    private var rateLimitCooldown: [String: Date] = [:]
+    /// 当前正在使用的对接状态码（delegate 回报，用于 429/403 判断）。
+    private var lastStatusCode: Int = 0
 
-    /// 并发下载取消代次标识（取消时 +1 让下载循环退出）。
-    private var downloadGeneration = 0
-    private weak var currentSessionTask: URLSessionDataTask?
-
-    /// 期望的安装包 SHA-256 与大小（从 GitHub Releases API 资产 `digest` / `size` 读取）。
+    /// 期望的安装包 SHA-256（GitHub `digest` 原串，`sha256:<hex>`）。
     private var expectedSha256: String = ""
-    private var expectedFileSize: Int64 = 0
 
     /// 分享/下载地址：优先上次最快加速源拼接
     var shareURL: URL {
@@ -94,33 +89,23 @@ class UpdateManager: ObservableObject {
         return URL(string: rawURL) ?? URL(string: fallback)!
     }
 
+    /// 下载任务
+    private var downloadTask: Task<Void, Never>?
     /// 上次检查更新的时间戳（5分钟内不重复检查）
     private var lastCheckTime: Date?
-    private let checkInterval: TimeInterval = 300
+    private let checkInterval: TimeInterval = 300 // 5分钟
 
     private var currentVersion: String {
         let raw = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.3"
         return raw.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private init() {
-        checkTrollStoreAvailability()
+    private var currentBuild: String {
+        let raw = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0"
+        return raw.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    // MARK: - TrollStore 检测
-
-    func checkTrollStoreAvailability() {
-        if let url = URL(string: "tsinstall://"), UIApplication.shared.canOpenURL(url) {
-            hasTrollStore = true
-            print("[UpdateManager] 检测到 TrollStore")
-        } else {
-            hasTrollStore = false
-            print("[UpdateManager] 未检测到 TrollStore")
-        }
-    }
-
-    // MARK: - 版本比较辅助
-
+    /// 把 tag/版本字符串清理成纯数字+点，例如 "v3.700-beta" -> "3.700"
     private func cleanVersion(_ version: String) -> String {
         let trimmed = version.trimmingCharacters(in: .whitespacesAndNewlines)
         var cleaned = trimmed.hasPrefix("v") ? String(trimmed.dropFirst()) : trimmed
@@ -129,446 +114,579 @@ class UpdateManager: ObservableObject {
         return cleaned
     }
 
-    private func isNewer(remote: String, local: String) -> Bool {
-        return remote.compare(local, options: .numeric) == .orderedDescending
+    private init() {
+        // 启动时检测 TrollStore
+        checkTrollStoreAvailability()
     }
 
-    // MARK: - 检查更新（直连 API + 代理 API 兜底）
+    // MARK: - TrollStore 检测
 
+    func checkTrollStoreAvailability() {
+        let trollStoreSchemes = [
+            "tsinstall://",        // TrollStore 安装 scheme
+        ]
+
+        for scheme in trollStoreSchemes {
+            if let url = URL(string: scheme), UIApplication.shared.canOpenURL(url) {
+                hasTrollStore = true
+                print("[UpdateManager] 检测到 TrollStore")
+                return
+            }
+        }
+        hasTrollStore = false
+        print("[UpdateManager] 未检测到 TrollStore")
+    }
+
+    // MARK: - 检查更新（带缓存，避免频繁请求）
+
+    /// 检查更新（带5分钟缓存）；直连 API 失败/超时回退加速代理拉 API JSON。
     func checkForUpdate(force: Bool = false) async {
+        // 非强制检查时，5分钟内不重复请求
         if !force, let last = lastCheckTime, Date().timeIntervalSince(last) < checkInterval {
+            print("[UpdateManager] 距上次检查不足5分钟，跳过")
             return
         }
         lastCheckTime = Date()
+
         isChecking = true
         updateError = nil
 
         let apiPath = "/repos/\(repoOwner)/\(repoName)/releases?per_page=1"
-        var urlStrings: [String] = ["https://api.github.com\(apiPath)"]
-        for (_, host) in Self.proxyHosts where host != "https://ghproxy.net" {
-            urlStrings.append("\(host)/https://api.github.com\(apiPath)")
-        }
+        let apiURLStrings: [String] = [
+            "https://api.github.com\(apiPath)",
+            "https://gh-proxy.com/https://api.github.com\(apiPath)",
+            "https://gh-proxy.org/https://api.github.com\(apiPath)",
+        ]
 
-        for urlStr in urlStrings {
-            guard let url = URL(string: urlStr) else { continue }
-            var request = URLRequest(url: url, timeoutInterval: 8)
-            request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
-            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        for apiURLString in apiURLStrings {
+            guard let url = URL(string: apiURLString) else { continue }
             do {
-                let (data, response) = try await URLSession.shared.data(for: request)
-                guard let httpResp = response as? HTTPURLResponse, httpResp.statusCode == 200 else {
-                    print("[UpdateManager] 版本检查通道返回非 200: \(url.host ?? "")")
-                    continue
+                var request = URLRequest(url: url)
+                request.timeoutInterval = 8
+                request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+
+                let (data, _) = try await URLSession.shared.data(for: request)
+
+                if let releases = try JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+                   let json = releases.first {
+                    applyRelease(json)
+                    isChecking = false
+                    return
                 }
-                guard let releases = try JSONSerialization.jsonObject(with: data) as? [[String: Any]],
-                      let release = releases.first,
-                      let tagName = release["tag_name"] as? String else {
-                    continue
-                }
-                handleRelease(tagName: tagName, release: release)
-                isChecking = false
-                return
             } catch {
-                print("[UpdateManager] 版本检查通道失败 \(url.host ?? ""): \(error.localizedDescription)")
-                continue
+                print("[UpdateManager] 版本检查通道失败: \(apiURLString) \(error.localizedDescription)")
             }
         }
 
-        updateError = "检查更新失败，请检查网络后重试"
+        updateError = "检查更新失败: 请检查网络后重试"
+        print("[UpdateManager] \(updateError!)")
         isChecking = false
     }
 
-    private func handleRelease(tagName: String, release: [String: Any]) {
-        let remoteVersion = cleanVersion(tagName)
-        latestVersion = remoteVersion
+    private func applyRelease(_ json: [String: Any]) {
+        let tagName = json["tag_name"] as? String ?? ""
+        let body = json["body"] as? String ?? ""
+        let htmlURL = json["html_url"] as? String
+        let assets = json["assets"] as? [[String: Any]] ?? []
 
-        if let notes = release["body"] as? String {
-            releaseNotes = notes
-        }
-        if let htmlURL = release["html_url"] as? String {
-            releasePageURL = htmlURL
-        }
-
-        if let assets = release["assets"] as? [[String: Any]] {
-            for asset in assets {
-                if let name = asset["name"] as? String, name.hasSuffix(".ipa"),
-                   let url = asset["browser_download_url"] as? String {
-                    downloadURL = url
-                    if let size = asset["size"] as? NSNumber {
-                        expectedFileSize = size.int64Value
-                    } else if let size = asset["size"] as? Int64 {
-                        expectedFileSize = size
-                    }
-                    if let digest = asset["digest"] as? String {
-                        if digest.hasPrefix("sha256:") {
-                            expectedSha256 = String(digest.dropFirst(7)).lowercased()
-                        } else {
-                            expectedSha256 = digest.lowercased()
-                        }
-                    }
-                    break
-                }
+        var ipaURL: String?
+        var ipaDigest = ""
+        for asset in assets {
+            if (asset["name"] as? String)?.hasSuffix(".ipa") == true {
+                ipaURL = asset["browser_download_url"] as? String
+                ipaDigest = asset["digest"] as? String ?? ""
+                break
             }
         }
 
-        let local = cleanVersion(currentVersion)
-        if isNewer(remote: remoteVersion, local: local) {
+        let remoteVersion = cleanVersion(tagName)
+        let localVersion = cleanVersion(currentVersion)
+
+        latestVersion = remoteVersion
+        releaseNotes = body
+        downloadURL = ipaURL
+        releasePageURL = htmlURL
+        expectedSha256 = ipaDigest.lowercased()
+
+        if localVersion.compare(remoteVersion, options: .numeric) == .orderedAscending {
             hasUpdate = true
-            print("[UpdateManager] 发现新版本: v\(remoteVersion)，当前: v\(local)")
+            print("[UpdateManager] 发现新版本: v\(remoteVersion)，当前: v\(localVersion)")
         } else {
             hasUpdate = false
+            print("[UpdateManager] 已是最新版: v\(localVersion)，远程: v\(remoteVersion)")
         }
     }
 
-    // MARK: - 下载入口
+    // MARK: - 下载 IPA
 
+    /// 在 APP 内下载 IPA 安装包
     func downloadIPA() async {
-        guard let rawURLString = downloadURL, let rawURL = URL(string: rawURLString) else {
-            downloadError = "未获取到下载地址"
+        guard let urlString = downloadURL, let url = URL(string: urlString) else {
+            downloadError = "下载链接无效"
             return
         }
 
-        downloadGeneration += 1
-        let generation = downloadGeneration
+        // 取消已有下载
+        downloadTask?.cancel()
 
-        isDownloading = true
-        downloadedIPAPath = nil
-        downloadError = nil
-        downloadProgress = 0
-        downloadSpeedText = ""
-        downloadSizeText = ""
-        downloadStatusHint = "正在准备下载…"
-        downloadSourceLabel = ""
+        downloadTask = Task {
+            await performDownload(from: url)
+        }
+        await downloadTask?.value
+    }
 
-        // 存放目录改到 Library/Caches/Updates（比 tmp 稳定，重启不丢半截包）。
-        let fm = FileManager.default
-        let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first
-            ?? fm.temporaryDirectory
-        let dir = caches.appendingPathComponent("Updates", isDirectory: true)
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    // MARK: - 候选源顺序（可用代理 + 直连兜底，记忆上次成功源）
 
-        let safeVer = cleanVersion(latestVersion).isEmpty ? "latest" : cleanVersion(latestVersion)
-        let partURL = dir.appendingPathComponent("vbox_update_\(safeVer).ipa.part")
-        let destURL = dir.appendingPathComponent("vbox_update.ipa")
-        cleanupOldArtifacts(in: dir, keepingPart: partURL)
+    private func buildCandidateURLs(githubURLString: String) -> [(label: String, url: URL)] {
+        var urls: [(label: String, url: URL)] = []
 
-        // 生成候选列表：去限流冷却 + 记忆最快源优先 + 直连兜底
-        var candidates = orderedCandidates(rawURL: rawURL, rawString: rawURLString)
-        if generation != downloadGeneration { return }
-
-        // 并发首块竞速（前 2 主代理 + 直连），选出首块最快的源放最前
-        downloadStatusHint = "正在选择最快下载源…"
-        candidates = await raceFastestCandidates(candidates)
-        if generation != downloadGeneration {
-            isDownloading = false
-            return
+        var hosts = Self.proxyHosts
+        if let pref = Self.sessionPreferredHost {
+            var ordered: [(name: String, host: String)] = []
+            for h in hosts where h.host == pref {
+                ordered.append(h)
+            }
+            for h in hosts where h.host != pref {
+                ordered.append(h)
+            }
+            if !ordered.isEmpty {
+                hosts = ordered
+            }
         }
 
-        var lastError: Error?
-        for (index, item) in candidates.enumerated() {
-            if generation != downloadGeneration { isDownloading = false; return }
-            downloadSourceLabel = item.label
-            downloadStatusHint = index == 0 ? "" : "已切换加速源（断点续传）…"
-            do {
-                try await streamDownload(from: item.url, partURL: partURL, label: item.label, generation: generation)
-                if generation != downloadGeneration { isDownloading = false; return }
+        for (name, host) in hosts {
+            let label = name == "ghproxy.net" ? "备用加速源 \(name)" : "加速源 \(name)"
+            if let proxyURL = URL(string: "\(host)/\(githubURLString)") {
+                urls.append((label: label, url: proxyURL))
+            }
+        }
+        if let directURL = URL(string: githubURLString) {
+            urls.append((label: "GitHub 直连", url: directURL))
+        }
+        return urls
+    }
 
-                // 移动到正式文件名
-                try? fm.removeItem(at: destURL)
-                do {
-                    try fm.moveItem(at: partURL, to: destURL)
-                } catch {
-                    if fm.fileExists(atPath: partURL.path) {
-                        try? fm.copyItem(at: partURL, to: destURL)
-                        try? fm.removeItem(at: partURL)
-                    } else {
-                        throw error
-                    }
-                }
+    // MARK: - 下载代理（URLSession downloadTask delegate：流式缓冲下载 + 速度检测 + 响应校验）
 
-                // 校验文件大小与 SHA-256（有预期值时）
-                let attrsAfter = (try? fm.attributesOfItem(atPath: destURL.path)) ?? [:]
-                let actualSize: Int64 = (attrsAfter[.size] as? NSNumber)?.int64Value ?? 0
-                if expectedFileSize > 0, actualSize != expectedFileSize {
-                    try? fm.removeItem(at: destURL)
-                    throw NSError(domain: "UpdateManager", code: -401,
-                                  userInfo: [NSLocalizedDescriptionKey: "文件大小不符（\(actualSize) != \(expectedFileSize)）"])
-                }
-                if !expectedSha256.isEmpty {
-                    let actualHash = try sha256Hex(fileURL: destURL)
-                    if actualHash.lowercased() != expectedSha256.lowercased() {
-                        try? fm.removeItem(at: destURL)
-                        throw NSError(domain: "UpdateManager", code: -402,
-                                      userInfo: [NSLocalizedDescriptionKey: "安装包校验失败"])
-                    }
-                }
+    private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
+        var onProgress: ((Int64, Int64, Double) -> Void)?
+        var onComplete: ((Result<URL, Error>) -> Void)?
+        var onStatus: ((Int) -> Void)?
 
-                // 记住本次会话最快代理源（下次下载直接优先）
-                for (_, host) in Self.proxyHosts where item.url.absoluteString.hasPrefix(host + "/") {
-                    Self.sessionPreferredHost = host
-                }
+        var startTime: Date = Date()
+        private var downloadedTempURL: URL?
 
-                downloadedIPAPath = destURL
-                downloadProgress = 1
-                downloadSizeText = "\(formatMB(Double(expectedFileSize > 0 ? expectedFileSize : actualSize)))"
-                isDownloading = false
-                downloadStatusHint = ""
-                downloadSpeedText = ""
-                print("[UpdateManager] 下载完成，耗时/校验通过: \(destURL.lastPathComponent)")
-                return
-            } catch {
-                if generation != downloadGeneration {
-                    isDownloading = false
+        /// 续传支持
+        var resumeOffset: Int64 = 0
+        var totalFileSize: Int64 = 0
+        /// 响应状态码（200 / 206 / 429 ...）
+        var statusCode: Int = 0
+        /// 已判定失败（防重复回调）
+        var finished: Bool = false
+
+        // 速度检测
+        private var lastBytes: Int64 = 0
+        private var lastCheckTime: Date = Date()
+        private var slowStartTime: Date? = nil
+        private let minSpeed: Double = 10240          // 10 KB/s
+        private let slowTolerance: TimeInterval = 12  // 持续慢速12秒则切源
+
+        private func reject(_ reason: String) {
+            if finished { return }
+            finished = true
+            print("[UpdateManager] 响应被拒绝: \(reason)")
+            session?.invalidateAndCancel()
+            onComplete?(.failure(NSError(domain: "UpdateManager", code: -403,
+                userInfo: [NSLocalizedDescriptionKey: reason])))
+        }
+
+        private weak var session: URLSession?
+
+        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+            if finished { return }
+            self.session = session
+            let now = Date()
+
+            // 首个数据块到来时读取响应头：状态码 / Content-Type / 完整大小
+            if statusCode == 0, let httpResp = downloadTask.response as? HTTPURLResponse {
+                statusCode = httpResp.statusCode
+                onStatus?(statusCode)
+                if statusCode != 200 && statusCode != 206 {
+                    reject("HTTP \(statusCode)")
                     return
                 }
-                lastError = error
-                print("[UpdateManager] 下载源失败（\(item.label)）: \(error.localizedDescription)")
-            }
-        }
+                let ctA = httpResp.allHeaderFields["Content-Type"] as? String
+                let ctB = httpResp.allHeaderFields["content-type"] as? String
+                let ct = (ctA ?? ctB ?? "").lowercased()
+                if ct.contains("text/html") {
+                    reject("返回网页内容，切换源")
+                    return
+                }
 
-        isDownloading = false
-        downloadStatusHint = ""
-        downloadSpeedText = ""
-        downloadError = lastError?.localizedDescription ?? "所有下载源均失败，请检查网络"
-    }
-
-    func cancelDownload() {
-        downloadGeneration += 1
-        currentSessionTask?.cancel()
-        isDownloading = false
-        downloadProgress = 0
-        downloadStatusHint = ""
-        downloadSpeedText = ""
-        print("[UpdateManager] 用户取消下载（已保留当前版本 .part 供续传）")
-    }
-
-    private func cleanupOldArtifacts(in dir: URL, keepingPart: URL) {
-        let fm = FileManager.default
-        guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
-        for f in files {
-            let name = f.lastPathComponent
-            if name.hasSuffix(".part") && f != keepingPart {
-                try? fm.removeItem(at: f)
-            }
-            // 清理超过 7 天的旧 IPA
-            if name.hasSuffix(".ipa"),
-               let attrs = try? fm.attributesOfItem(atPath: f.path),
-               let mtime = attrs[.modificationDate] as? Date,
-               Date().timeIntervalSince(mtime) > 7 * 24 * 3600 {
-                try? fm.removeItem(at: f)
-            }
-        }
-    }
-
-    private func orderedCandidates(rawURL: URL, rawString: String) -> [(label: String, url: URL)] {
-        let now = Date()
-        var proxyEntries = Self.proxyHosts.filter { (_, host) in
-            guard let until = rateLimitCooldown[host] else { return true }
-            return until < now
-        }
-        if proxyEntries.isEmpty { proxyEntries = Self.proxyHosts }
-        if let pref = Self.sessionPreferredHost,
-           let first = proxyEntries.first(where: { $0.host == pref }) {
-            proxyEntries = [first] + proxyEntries.filter { $0.host != pref }
-        }
-
-        var out: [(label: String, url: URL)] = []
-        for (name, host) in proxyEntries {
-            if let u = URL(string: "\(host)/\(rawString)") {
-                let label = name == "ghproxy.net" ? "备用源 \(name)" : "加速源 \(name)"
-                out.append((label, u))
-            }
-        }
-        out.append(("GitHub 直连", rawURL))
-        return out
-    }
-
-    /// 并发小分块竞速（前 2 主代理 + 直连，64KB，各自 3.5s 超时）：按首块到达总耗时排序。
-    private func raceFastestCandidates(_ candidates: [(label: String, url: URL)]) async -> [(label: String, url: URL)] {
-        var targets: [(label: String, url: URL)] = []
-        for item in candidates {
-            let isDirect = item.label == "GitHub 直连"
-            let isMainProxy = item.label.contains("gh-proxy.com") || item.label.contains("gh-proxy.org")
-            if isDirect || isMainProxy {
-                if !targets.contains(where: { $0.label == item.label }) {
-                    targets.append(item)
+                if let cr = (httpResp.allHeaderFields["Content-Range"] as? String) ?? (httpResp.allHeaderFields["content-range"] as? String),
+                   let totalStr = cr.components(separatedBy: "/").last?.trimmingCharacters(in: .whitespaces),
+                   let total = Int64(totalStr) {
+                    totalFileSize = total
+                }
+                if totalFileSize == 0 && totalBytesExpectedToWrite > 0 {
+                    totalFileSize = resumeOffset + totalBytesExpectedToWrite
                 }
             }
-            if targets.count >= 3 { break }
-        }
-        guard !targets.isEmpty else { return candidates }
 
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 3.5
-        config.timeoutIntervalForResource = 4.5
-        let session = URLSession(configuration: config)
+            if totalFileSize == 0 && totalBytesExpectedToWrite > 0 {
+                totalFileSize = resumeOffset + totalBytesExpectedToWrite
+            }
 
-        let measured: [(Int, TimeInterval)] = await withTaskGroup(of: (Int, TimeInterval)?.self) { group -> [(Int, TimeInterval)] in
-            for (idx, item) in targets.enumerated() {
-                group.addTask {
-                    var req = URLRequest(url: item.url, timeoutInterval: 3.5)
-                    req.setValue("bytes=0-65535", forHTTPHeaderField: "Range")
-                    req.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
-                    let start = Date()
-                    do {
-                        let (data, resp) = try await session.data(for: req)
-                        guard let httpResp = resp as? HTTPURLResponse,
-                              httpResp.statusCode == 200 || httpResp.statusCode == 206,
-                              !data.isEmpty else { return nil }
-                        if let ct = httpResp.value(forHTTPHeaderField: "Content-Type")?.lowercased(),
-                           ct.contains("text/html") { return nil }
-                        if Self.isHtmlBytes(data) { return nil }
-                        return (idx, Date().timeIntervalSince(start))
-                    } catch {
-                        return nil
+            let overallBytes = resumeOffset + totalBytesWritten
+            let overallTotal = totalFileSize > 0 ? totalFileSize : (resumeOffset + totalBytesExpectedToWrite)
+
+            // 速度检测（每秒检查一次）
+            let elapsed = now.timeIntervalSince(lastCheckTime)
+            var speed = 0.0
+            if elapsed >= 1.0 {
+                let bytesInInterval = overallBytes - lastBytes
+                speed = Double(bytesInInterval) / elapsed
+                lastBytes = overallBytes
+                lastCheckTime = now
+
+                if speed < minSpeed && overallBytes > resumeOffset {
+                    if slowStartTime == nil {
+                        slowStartTime = now
+                    } else if now.timeIntervalSince(slowStartTime!) >= slowTolerance {
+                        print("[UpdateManager] 速度过慢(\(String(format: "%.0f", speed / 1024))KB/s)持续\(Int(slowTolerance))秒，切换源")
+                        reject("下载速度过慢，切换源")
+                        return
                     }
+                } else {
+                    slowStartTime = nil
                 }
             }
-            var collected: [(Int, TimeInterval)] = []
-            for await r in group {
-                if let r = r { collected.append(r) }
-            }
-            return collected
-        }
-        session.invalidateAndCancel()
-        guard !measured.isEmpty else { return candidates }
 
-        let winners = measured.sorted { $0.1 < $1.1 }.map { targets[$0.0] }
-        var ordered: [(label: String, url: URL)] = winners
-        for item in candidates where !ordered.contains(where: { $0.url == item.url }) {
-            ordered.append(item)
+            onProgress?(overallBytes, overallTotal, speed)
         }
-        print("[UpdateManager] 竞速最快源: \(ordered.first?.label ?? "")")
-        return ordered
+
+        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+            if finished { return }
+            let tempDir = FileManager.default.temporaryDirectory
+            let copy = tempDir.appendingPathComponent(UUID().uuidString + ".ipa")
+            do {
+                try FileManager.default.copyItem(at: location, to: copy)
+                downloadedTempURL = copy
+            } catch {
+                print("[UpdateManager] 临时文件拷贝失败: \(error.localizedDescription)")
+            }
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            if finished { return }
+            finished = true
+            if let error = error {
+                onComplete?(.failure(error))
+            } else if let url = downloadedTempURL {
+                let elapsed = Date().timeIntervalSince(startTime)
+                print("[UpdateManager] 下载完成 耗时: \(String(format: "%.1f", elapsed))s")
+                onComplete?(.success(url))
+            } else {
+                onComplete?(.failure(NSError(domain: "UpdateManager", code: -1,
+                    userInfo: [NSLocalizedDescriptionKey: "未收到下载文件"])))
+            }
+        }
     }
 
-    // MARK: - 流式下载单个源（落盘 .part 真续传）
+    /// 下载单个源到 `.part` 临时文件（支持断点续传）
+    /// - Returns: 本次新写入的字节数
+    private func downloadFile(from url: URL, to destination: URL, resumeeOffset: Int64) async throws -> Int64 {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 20      // 连接/响应超时 20s
+        config.timeoutIntervalForResource = 3600   // 去掉 120s 硬顶：慢速但一直有进展者允许下完
 
-    private func streamDownload(from url: URL, partURL: URL, label: String, generation: Int) async throws {
-        let fm = FileManager.default
-        let existingAttrs = try? fm.attributesOfItem(atPath: partURL.path)
-        let resumeOffset: Int64 = (existingAttrs?[.size] as? NSNumber)?.int64Value ?? 0
+        let delegate = DownloadDelegate()
+        delegate.resumeOffset = resumeeOffset
+        delegate.startTime = Date()
+        delegate.onStatus = { [weak self] code in
+            Task { @MainActor in
+                self?.lastStatusCode = code
+            }
+        }
+        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+        delegate.session = session
+        defer { session.finishTasksAndInvalidate() }
 
-        var request = URLRequest(url: url, timeoutInterval: 20)
+        delegate.onProgress = { [weak self] overallBytes, overallTotal, speed in
+            Task { @MainActor in
+                guard let self = self else { return }
+                if overallTotal > 0 {
+                    self.downloadProgress = min(1.0, Double(overallBytes) / Double(overallTotal))
+                    self.downloadSizeText = "\(self.formatMB(overallBytes)) / \(self.formatMB(overallTotal)) MB"
+                } else {
+                    self.downloadSizeText = "已下载 \(self.formatMB(overallBytes)) MB"
+                }
+                if speed > 0 {
+                    self.downloadSpeedText = self.formatSpeed(speed)
+                }
+            }
+        }
+
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 20
         request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
-        if resumeOffset > 0 {
-            request.setValue("bytes=\(resumeOffset)-", forHTTPHeaderField: "Range")
+        if resumeeOffset > 0 {
+            request.setValue("bytes=\(resumeeOffset)-", forHTTPHeaderField: "Range")
+            print("[UpdateManager] 断点续传: 从 \(resumeeOffset) 字节开始 (已下载 \(String(format: "%.1f", Double(resumeeOffset)/1048576))MB)")
         }
 
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            let serialQueue = OperationQueue()
-            serialQueue.maxConcurrentOperationCount = 1
-            serialQueue.qualityOfService = .userInitiated
+        let task = session.downloadTask(with: request)
 
-            let delegate = StreamingDelegate(
-                partURL: partURL,
-                resumeOffset: resumeOffset,
-                expectedTotal: expectedFileSize,
-                onProgress: { [weak self] progress, downloaded, total, bps in
-                    Task { @MainActor in
-                        guard let self = self, self.downloadGeneration == generation else { return }
-                        self.downloadProgress = progress
-                        self.downloadSizeText = total > 0
-                            ? "\(self.formatMB(Double(downloaded))) / \(self.formatMB(Double(total))) MB"
-                            : "已下载 \(self.formatMB(Double(downloaded))) MB"
-                        self.downloadSpeedText = self.formatSpeed(bps)
+        let tempURL: URL = try await withTaskCancellationHandler(
+            operation: {
+                try await withCheckedThrowingContinuation { continuation in
+                    delegate.onComplete = { result in
+                        continuation.resume(with: result)
                     }
-                },
-                onComplete: { result in
-                    switch result {
-                    case .success:
-                        continuation.resume(returning: ())
-                    case .failure(let err):
-                        continuation.resume(throwing: err)
-                    }
+                    task.resume()
                 }
-            )
-            let session = URLSession(configuration: Self.makeSessionConfig(),
-                                     delegate: delegate,
-                                     delegateQueue: serialQueue)
-            delegate.bind(session: session)
-            let task = session.dataTask(with: request)
-            delegate.bind(task: task)
-            currentSessionTask = task
-            task.resume()
+            },
+            onCancel: {
+                task.cancel()
+            }
+        )
+
+        let newData = try Data(contentsOf: tempURL)
+        let newBytes = Int64(newData.count)
+        if newBytes == 0 {
+            throw NSError(domain: "UpdateManager", code: -1,
+                userInfo: [NSLocalizedDescriptionKey: "下载内容为空"])
+        }
+
+        // 只有服务端确实回 206 时才追加到已有 .part；回 200 全量则清空重写（防拼包损坏）
+        let appendMode = resumeeOffset > 0 && delegate.statusCode == 206
+        if appendMode {
+            let fileHandle = try FileHandle(forWritingTo: destination)
+            defer { try? fileHandle.close() }
+            try fileHandle.seekToEnd()
+            try fileHandle.write(contentsOf: newData)
+        } else {
+            try? FileManager.default.removeItem(at: destination)
+            try newData.write(to: destination)
+        }
+        return newBytes
+    }
+
+    /// 读取已存在文件大小（0 = 不存在）
+    private func fileSize(atPath: String) -> Int64 {
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: atPath),
+           let size = attrs[.size] as? Int64, size > 0 {
+            return size
+        }
+        return 0
+    }
+
+    /// 计算文件 SHA-256（CryptoKit）
+    private func sha256Hex(fileURL: URL) -> String {
+        do {
+            let data = try Data(contentsOf: fileURL)
+            let hash = SHA256.hash(data: data)
+            return hash.map { String(format: "%02x", $0) }.joined()
+        } catch {
+            return ""
         }
     }
 
-    nonisolated private static func makeSessionConfig() -> URLSessionConfiguration {
-        let cfg = URLSessionConfiguration.default
-        cfg.timeoutIntervalForRequest = 20
-        // 去掉 120s 总时长硬顶：给足时间（真正无进展由看门狗负责），允许慢速下完/续传。
-        cfg.timeoutIntervalForResource = 3600
-        return cfg
-    }
-
-    // MARK: - SHA-256（CryptoKit 流式 1MB 分块）
-
-    private func sha256Hex(fileURL: URL) throws -> String {
-        let handle = try FileHandle(forReadingFrom: fileURL)
-        defer { try? handle.close() }
-        var hasher = SHA256()
-        while true {
-            let chunk = handle.readData(ofLength: 1_048_576)
-            if chunk.isEmpty { break }
-            hasher.update(data: chunk)
-        }
-        let digest = hasher.finalize()
-        return digest.map { String(format: "%02x", $0) }.joined()
-    }
-
-    nonisolated private static func isHtmlBytes(_ data: Data) -> Bool {
-        for byte in data.prefix(64) {
-            // 跳过空白字符（空格、TAB、CR、LF）
-            if byte == 0x20 || byte == 0x09 || byte == 0x0D || byte == 0x0A { continue }
-            return byte == 0x3C // '<'
-        }
-        return false
-    }
-
-    private func formatMB(_ mb: Double) -> String {
-        String(format: "%.1f MB", mb / 1_048_576)
+    private func formatMB(_ bytes: Int64) -> String {
+        return String(format: "%.1f", Double(bytes) / 1048576.0)
     }
 
     private func formatSpeed(_ bps: Double) -> String {
-        if bps >= 1_048_576 { return String(format: "%.2f MB/s", bps / 1_048_576) }
-        if bps >= 1024 { return String(format: "%.0f KB/s", bps / 1024) }
+        if bps >= 1048576 {
+            return String(format: "%.2f MB/s", bps / 1048576)
+        }
+        if bps >= 1024 {
+            return String(format: "%.0f KB/s", bps / 1024)
+        }
         return "0 KB/s"
     }
 
-    // MARK: - 安装
+    private func hostPrefix(of url: URL) -> String {
+        for (_, host) in Self.proxyHosts {
+            if url.absoluteString.hasPrefix(host + "/") {
+                return host
+            }
+        }
+        return ""
+    }
 
+    /// 执行实际下载（加速代理池 + 直连兜底，`.part` 断点续传，SHA-256 校验）
+    private func performDownload(from url: URL) async {
+        isDownloading = true
+        downloadProgress = 0
+        downloadError = nil
+        downloadedIPAPath = nil
+        downloadSpeedText = ""
+        downloadSizeText = ""
+        downloadSourceLabel = ""
+        downloadStatusHint = ""
+
+        let fm = FileManager.default
+        let tempDir = fm.temporaryDirectory
+        let safeVer = cleanVersion(latestVersion).isEmpty ? "latest" : cleanVersion(latestVersion)
+        let destinationURL = tempDir.appendingPathComponent("vbox_update_\(safeVer).ipa.part")
+        let finalURL = tempDir.appendingPathComponent("vbox_update.ipa")
+
+        let candidates = buildCandidateURLs(githubURLString: url.absoluteString)
+        print("[UpdateManager] 下载候选 \(candidates.count) 个（可用代理池 + 直连兜底）")
+
+        var idx = 0
+        for candidate in candidates {
+            if Task.isCancelled { break }
+            let label = candidate.label
+            let downloadURL = candidate.url
+            let host = hostPrefix(of: downloadURL)
+
+            downloadSourceLabel = label
+            downloadStatusHint = idx == 0 ? "" : "已切换加速源（断点续传）…"
+            lastStatusCode = 0
+
+            let resumeOffset: Int64 = fileSize(atPath: destinationURL.path)
+            let resumeLabel = resumeOffset > 0 ? " [续传: \(String(format: "%.1f", Double(resumeOffset)/1048576))MB]" : ""
+            print("[UpdateManager] 下载尝试 #\(idx + 1): \(label) \(downloadURL.host ?? "")\(resumeLabel)")
+            idx += 1
+
+            do {
+                let newBytes = try await downloadFile(from: downloadURL, to: destinationURL, resumeeOffset: resumeOffset)
+                print("[UpdateManager] 本次写入: +\(String(format: "%.1f", Double(newBytes)/1048576))MB")
+
+                // SHA-256 校验（GitHub `digest`，形如 sha256:<hex>）
+                if !expectedSha256.isEmpty {
+                    var expectedHash = expectedSha256
+                    if expectedHash.hasPrefix("sha256:") {
+                        expectedHash = String(expectedHash.dropFirst("sha256:".count))
+                    }
+                    let actualHash = sha256Hex(fileURL: destinationURL)
+                    if actualHash != expectedHash {
+                        try? fm.removeItem(at: destinationURL)
+                        throw NSError(domain: "UpdateManager", code: -402,
+                            userInfo: [NSLocalizedDescriptionKey: "安装包校验失败（SHA-256 不符）"])
+                    }
+                    print("[UpdateManager] SHA-256 校验通过")
+                }
+
+                // 移到正式文件名
+                try? fm.removeItem(at: finalURL)
+                try fm.copyItem(at: destinationURL, to: finalURL)
+                try? fm.removeItem(at: destinationURL)
+
+                if !host.isEmpty {
+                    Self.sessionPreferredHost = host
+                }
+
+                downloadProgress = 1.0
+                downloadedIPAPath = finalURL
+                downloadStatusHint = ""
+                downloadSpeedText = ""
+                isDownloading = false
+                print("[UpdateManager] IPA 下载完成: \(finalURL.path)")
+                return
+            } catch {
+                if Task.isCancelled { break }
+                let offile = fileSize(atPath: destinationURL.path)
+                print("[UpdateManager] #\(idx) 下载源失败(\(label)): \(error.localizedDescription)，已落盘: \(String(format: "%.1f", Double(offile)/1048576))MB，状态码: \(lastStatusCode)")
+            }
+        }
+
+        // 全部失败：保留当前版本 .part，方便下次再点更新时断续传
+        downloadStatusHint = ""
+        downloadSpeedText = ""
+        downloadError = "所有下载源均失败，请检查网络"
+        isDownloading = false
+    }
+
+    /// 取消下载（保留当前版本 .part 供续传）
+    func cancelDownload() {
+        downloadTask?.cancel()
+        downloadTask = nil
+        isDownloading = false
+        downloadProgress = 0
+        downloadStatusHint = ""
+        downloadSpeedText = ""
+        print("[UpdateManager] 用户取消下载")
+    }
+
+    // MARK: - 安装 IPA
+
+    /// 安装已下载的 IPA
+    /// 优先尝试 TrollStore，没有则弹出系统分享面板
     func installIPA() {
-        checkTrollStoreAvailability()
         guard let ipaPath = downloadedIPAPath else {
-            downloadError = "IPA 文件不存在"
+            print("[UpdateManager] 没有已下载的 IPA 文件")
             return
         }
+
+        // 重新检测 TrollStore
+        checkTrollStoreAvailability()
+
         if hasTrollStore {
-            let fileURLString = ipaPath.absoluteString
-            let encoded = fileURLString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? fileURLString
-            if let tsURL = URL(string: "tsinstall://install?url=\(encoded)") {
-                UIApplication.shared.open(tsURL, options: [:]) { success in
-                    if !success {
-                        print("[UpdateManager] 拉起 TrollStore 失败")
-                    }
-                }
+            // 方式1: 通过 TrollStore URL Scheme 安装
+            installViaTrollStore(ipaPath: ipaPath)
+        } else {
+            // 方式2: 弹出系统分享面板（AltStore / SideStore / 文件 App）
+            shareIPA(ipaPath: ipaPath)
+        }
+    }
+
+    /// 通过 TrollStore 安装 IPA
+    ///
+    /// 只使用 TrollStore 的 `tsinstall://install?url=...`：
+    /// 不再尝试 `apple-magnifier://install?url=...`（系统放大镜 App 的 scheme，
+    /// 无巨魔设备上会真的打开放大镜而不是安装）。
+    private func installViaTrollStore(ipaPath: URL) {
+        let fileURLString = ipaPath.absoluteString
+        let encodedURL = fileURLString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? fileURLString
+
+        let schemes = [
+            "tsinstall://install?url=\(encodedURL)",
+        ]
+
+        for scheme in schemes {
+            if let url = URL(string: scheme), UIApplication.shared.canOpenURL(url) {
+                print("[UpdateManager] 通过 TrollStore 安装")
+                UIApplication.shared.open(url)
                 return
             }
         }
-        shareIPA()
+
+        // scheme 不可用，降级到分享面板
+        print("[UpdateManager] TrollStore scheme 不可用，降级到分享面板")
+        shareIPA(ipaPath: ipaPath)
     }
 
-    private func shareIPA() {
-        guard let ipaPath = downloadedIPAPath else { return }
-        guard let scene = UIApplication.shared.connectedScenes.first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene,
-              let rootVC = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController
-                ?? scene.windows.first?.rootViewController else { return }
+    /// 通过系统分享面板分享 IPA 文件
+    /// 用户可以选择 AltStore / SideStore / 存储到文件等
+    private func shareIPA(ipaPath: URL) {
+        print("[UpdateManager] 弹出分享面板: \(ipaPath.path)")
 
+        // 获取当前最顶层的 ViewController
+        guard let rootVC = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .flatMap({ $0.windows })
+            .first(where: { $0.isKeyWindow })?
+            .rootViewController else {
+            // 降级：如果无法获取 VC，直接打开 Safari
+            openReleasePageInSafari()
+            return
+        }
+
+        // 找到最顶层的 presented VC
         var topVC = rootVC
-        while let presented = topVC.presentedViewController { topVC = presented }
+        while let presented = topVC.presentedViewController {
+            topVC = presented
+        }
 
-        let activityVC = UIActivityViewController(activityItems: [ipaPath], applicationActivities: nil)
+        let activityVC = UIActivityViewController(
+            activityItems: [ipaPath],
+            applicationActivities: nil
+        )
+
+        // iPad 适配
         if let popover = activityVC.popoverPresentationController {
             popover.sourceView = topVC.view
             popover.sourceRect = CGRect(
@@ -579,259 +697,13 @@ class UpdateManager: ObservableObject {
             )
             popover.permittedArrowDirections = []
         }
+
         topVC.present(activityVC, animated: true)
     }
 
+    /// 打开 Release 页面（降级方案，跳转 Safari）
     func openReleasePageInSafari() {
         guard let url = releasePageURL ?? downloadURL, let urlObj = URL(string: url) else { return }
         UIApplication.shared.open(urlObj)
-    }
-}
-
-// MARK: - 流式下载 Delegate（串行 OperationQueue 回调 + NSLock 保护看门狗共享状态）
-
-private final class StreamingDelegate: NSObject, URLSessionDataDelegate, URLSessionTaskDelegate {
-    private let partURL: URL
-    private let resumeOffset: Int64
-    private let expectedTotal: Int64
-    private let onProgress: (Double, Int64, Int64, Double) -> Void
-    private let onComplete: (Result<Void, Error>) -> Void
-
-    private let stateLock = NSLock()
-    private var finished = false
-    private var handle: OutputStream?
-    private var totalBytes: Int64 = 0
-    private var overallReceived: Int64 = 0
-    private var lastBytesAt: Date = Date()
-    private var slowSince: Date? = nil
-    private var lastSampleAt: Date = Date()
-    private var lastSampleBytes: Int64 = 0
-    private var currentSpeedBps: Double = 0
-    private var lastUICallbackAt: Date = Date.distantPast
-    private var recordedError: Error? = nil
-    private var appendMode = false
-    private weak var session: URLSession?
-    private weak var task: URLSessionDataTask?
-    private var watchdogTimer: Timer?
-
-    init(
-        partURL: URL,
-        resumeOffset: Int64,
-        expectedTotal: Int64,
-        onProgress: @escaping (Double, Int64, Int64, Double) -> Void,
-        onComplete: @escaping (Result<Void, Error>) -> Void
-    ) {
-        self.partURL = partURL
-        self.resumeOffset = resumeOffset
-        self.expectedTotal = expectedTotal
-        self.onProgress = onProgress
-        self.onComplete = onComplete
-        super.init()
-    }
-
-    func bind(session: URLSession) {
-        self.session = session
-        // 主线程每秒一次的看门狗（独立 Timer，不依赖是否来数据块 → 0 字节挂死也能触发）
-        DispatchQueue.main.async { [weak self] in
-            guard let self = self else { return }
-            let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
-                self?.watchdogTick()
-            }
-            RunLoop.main.add(t, forMode: .common)
-            self.watchdogTimer = t
-        }
-    }
-
-    func bind(task: URLSessionDataTask) {
-        self.task = task
-    }
-
-    private func watchdogTick() {
-        stateLock.lock()
-        if finished {
-            stateLock.unlock()
-            return
-        }
-        let now = Date()
-        let idleSec = now.timeIntervalSince(lastBytesAt)
-        let sampleSec = now.timeIntervalSince(lastSampleAt)
-        if sampleSec >= 1.0 {
-            currentSpeedBps = Double(overallReceived - lastSampleBytes) / sampleSec
-            lastSampleAt = now
-            lastSampleBytes = overallReceived
-        }
-        let curBps = currentSpeedBps
-        if curBps < 10_240, overallReceived > resumeOffset {
-            if slowSince == nil { slowSince = now }
-        } else {
-            slowSince = nil
-        }
-        let slowExceeded = slowSince.map { now.timeIntervalSince($0) >= 12.0 } ?? false
-        stateLock.unlock()
-
-        if idleSec >= 15.0 {
-            failAndCancel(NSError(domain: "UpdateManager", code: -408,
-                                  userInfo: [NSLocalizedDescriptionKey: "下载无进展超时，已切换源"]))
-        } else if slowExceeded {
-            failAndCancel(NSError(domain: "UpdateManager", code: -409,
-                                  userInfo: [NSLocalizedDescriptionKey: "下载速度过慢，已切换源"]))
-        }
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        guard let httpResp = response as? HTTPURLResponse else {
-            completionHandler(.cancel)
-            failAndCancel(NSError(domain: "UpdateManager", code: -400,
-                                  userInfo: [NSLocalizedDescriptionKey: "无效响应"]))
-            return
-        }
-        let status = httpResp.statusCode
-        guard status == 200 || status == 206 else {
-            completionHandler(.cancel)
-            failAndCancel(NSError(domain: "UpdateManager", code: -status,
-                                  userInfo: [NSLocalizedDescriptionKey: "HTTP \(status) 错误"]))
-            return
-        }
-        if let ct = httpResp.value(forHTTPHeaderField: "Content-Type")?.lowercased(), ct.contains("text/html") {
-            completionHandler(.cancel)
-            failAndCancel(NSError(domain: "UpdateManager", code: -403,
-                                  userInfo: [NSLocalizedDescriptionKey: "返回网页内容，切换源"]))
-            return
-        }
-
-        let shouldAppend = (resumeOffset > 0 && status == 206)
-        let fm = FileManager.default
-        if !shouldAppend || !fm.fileExists(atPath: partURL.path) {
-            // 服务端忽略 Range 返回 200（或首次下载）→ 清空重写，绝不追加拼包
-            fm.createFile(atPath: partURL.path, contents: Data(), attributes: nil)
-        }
-
-        guard let stream = OutputStream(url: partURL, append: true) else {
-            completionHandler(.cancel)
-            failAndCancel(NSError(domain: "UpdateManager", code: -404,
-                                  userInfo: [NSLocalizedDescriptionKey: "无法写入临时文件"]))
-            return
-        }
-
-        var parsedTotal: Int64 = 0
-        if let cr = httpResp.value(forHTTPHeaderField: "Content-Range"),
-           let slash = cr.lastIndex(of: "/") {
-            parsedTotal = Int64(cr[cr.index(after: slash)...]) ?? 0
-        }
-        if parsedTotal <= 0 {
-            let cl = Int64(httpResp.expectedContentLength)
-            parsedTotal = cl > 0 ? (cl + (shouldAppend ? resumeOffset : 0)) : expectedTotal
-        }
-
-        stateLock.lock()
-        handle = stream
-        appendMode = shouldAppend
-        totalBytes = parsedTotal
-        overallReceived = shouldAppend ? resumeOffset : 0
-        lastSampleBytes = overallReceived
-        lastSampleAt = Date()
-        lastBytesAt = Date()
-        stateLock.unlock()
-
-        stream.open()
-        completionHandler(.allow)
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        stateLock.lock()
-        if finished {
-            stateLock.unlock()
-            return
-        }
-        let isFirstChunk = (overallReceived == (appendMode ? resumeOffset : 0))
-        let localTotal = totalBytes
-        stateLock.unlock()
-
-        if isFirstChunk, StreamingDelegate.checkHtml(data) {
-            failAndCancel(NSError(domain: "UpdateManager", code: -405,
-                                  userInfo: [NSLocalizedDescriptionKey: "返回网页内容而非安装包"]))
-            return
-        }
-
-        guard let out = handle else { return }
-        let written: Int = data.withUnsafeBytes { raw in
-            guard let base = raw.baseAddress else { return -1 }
-            return out.write(base.assumingMemoryBound(to: UInt8.self), maxLength: raw.count)
-        }
-        if written < 0 || written != data.count {
-            failAndCancel(NSError(domain: "UpdateManager", code: -406,
-                                  userInfo: [NSLocalizedDescriptionKey: "写盘失败"]))
-            return
-        }
-
-        let now = Date()
-        stateLock.lock()
-        overallReceived += Int64(written)
-        lastBytesAt = now
-        let overall = overallReceived
-        let shouldEmit = now.timeIntervalSince(lastUICallbackAt) >= 0.2 || overall == localTotal
-        let emitBps = currentSpeedBps
-        let prog: Double = localTotal > 0 ? min(1.0, Double(overall) / Double(localTotal)) : 0
-        if shouldEmit { lastUICallbackAt = now }
-        stateLock.unlock()
-
-        if shouldEmit {
-            onProgress(prog, overall, localTotal, emitBps)
-        }
-    }
-
-    private static func checkHtml(_ data: Data) -> Bool {
-        for byte in data.prefix(64) {
-            if byte == 0x20 || byte == 0x09 || byte == 0x0D || byte == 0x0A { continue }
-            return byte == 0x3C
-        }
-        return false
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        if let error = error {
-            stateLock.lock()
-            let custom = recordedError
-            stateLock.unlock()
-            finish(error: custom ?? error)
-        } else {
-            finish(error: nil)
-        }
-    }
-
-    private func failAndCancel(_ error: Error) {
-        stateLock.lock()
-        if finished || recordedError != nil {
-            stateLock.unlock()
-            return
-        }
-        recordedError = error
-        stateLock.unlock()
-        task?.cancel()
-        finish(error: error)
-    }
-
-    private func finish(error: Error?) {
-        stateLock.lock()
-        if finished {
-            stateLock.unlock()
-            return
-        }
-        finished = true
-        let out = handle
-        handle = nil
-        let t = watchdogTimer
-        stateLock.unlock()
-
-        t?.invalidate()
-        if out != nil {
-            out?.close()
-        }
-        if let error = error {
-            onComplete(.failure(error))
-        } else {
-            onComplete(.success(()))
-        }
-        session?.invalidateAndCancel()
     }
 }
