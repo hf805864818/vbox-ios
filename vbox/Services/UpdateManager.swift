@@ -300,7 +300,7 @@ class UpdateManager: ObservableObject {
                 userInfo: [NSLocalizedDescriptionKey: reason])))
         }
 
-        private weak var session: URLSession?
+        weak var session: URLSession?
 
         func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
             if finished { return }
