@@ -830,3 +830,38 @@ class TvFocusStyle {
 
 - `9b9a3072`：Flutter Check ✅ success（analyze 0 issue、全量测试通过）+ Build IPA ✅ success（03:56 UTC）。
 - **`v3.1665`（`vbox-Ai/app`）已发布**（2026-12-25 11:49 北京时间）：其中 `vbox-arm64.apk` 163.8MB（sha256 `aeccefc00eca…`）、`vbox-v7a.apk` 148.6MB（sha256 `eab1dd442580…`）正是 `9b9a3072`（含 D 增强 + 全部终检修复）编译产物，可直接装 KKTV；`vbox.ipa`（`03:19:43`）对应 `0aef76f3` 那轮 IPA（该轮与终检差异见上方修复，Android 包不受影响）。后续 `b4d5f893`（仅 auto bump 3.1666，Dart 代码与 `9b9a3072` 完全一致）的 Release Assets run `51720604621` 已构建成功 Android APK，待 Windows/macOS 齐后自动挂载并发布 tag。
+
+
+### 18.6 更新下载链 P0 优化（2026-12-26，自更新速度/卡 0% 修复）
+
+#### 18.6.1 现状实测（只读）
+
+- 代理实测（目标 `vbox.ipa` v3.1666，93,892,649 字节）：
+  - `ghfast.top`：DNS NXDOMAIN（不可用）；`ghproxy.link`：返回 HTML 网页；`ghproxy.cn`：HTML；
+  - `gh-proxy.com`：有时 206 快至 ~1.8MB/s，有时 429 限流，有时掉到 30KB/s；
+  - `gh-proxy.org`：稳定 206、支持 Range（0.38–0.88MB/s，节点 FRA）；
+  - `ghproxy.net`：206 真包但 20–40KB/s（慢备胎）；直连 github.com 约 20KB/s 且常超时。
+- 版本检查 API（api.github.com/repos…releases?per_page=1）正常；gh-proxy.com / gh-proxy.org 也能代理该 API（0.75–1.0s 返回 JSON）。
+
+#### 18.6.2 两端整改（P0，纯代码不改自建源）
+
+- 候选池：`gh-proxy.com` → `gh-proxy.org` → `ghproxy.net`（慢备胎）→ 直连；剔除 `ghfast.top` 与 `ghproxy.link`。
+- Flutter（`lib/platform/update/updater.dart` + `update_sheet.dart` + 单测）：
+  - 生产默认开启并发 64KB 首块竞速（前两主代理 + 直连），会话记忆最快源；
+  - 429/403 限流源冷却 10 分钟；
+  - `.part` 文件名带版本号（清旧版残留防串包），真 Range 续传：206 追加 / 200 重写；
+  - 响应体流加 15s 无数据看门狗超时（治回响应头后挂死导致的永久 0%）；
+  - `text/html` Content-Type 与 HTML 标签提前判假包；SHA-256 对比 GitHub `digest`；
+  - 版本检查 API 直连失败回退 `gh-proxy.com`/`gh-proxy.org` 拉 JSON；
+  - 进度条下显示 `已下载 x / y MB`、`实时速度`、`源名/切换提示`；
+  - 新增 6 个单测（候选池、429 跳源、HTML 拒包、跨版本 `.part` 清理、挂流看门狗超时、竞速开启）。
+- iOS 原生（`vbox/Services/UpdateManager.swift` + `UpdateSheet.swift`）：
+  - 同池、同记忆源；版本检查 API 直连失败回退加速代理；
+  - 流式落盘改 `URLSessionDownloadDelegate/downloadTask` API（沿用旧版已编译通过的 API 写法）：
+    `.part` 带版本号、Range 续传、206 追加 / 200 重写；
+  - 响应在 `didWriteData` 阶段校验：非 200/206、`text/html` 直接 reject 切源（不再把 429 文本当 IPA）；
+  - `timeoutIntervalForResource` 120s → 3600s；慢速阈值 10KB/s 持续 12s 切源；
+  - 下完用 `SHA256.hash(data:)` 对比 `digest`，不符删包换源；
+  - `downloadSpeedText` / `downloadSizeText` / `downloadSourceLabel` / `downloadStatusHint` 并在 `UpdateSheet` 展示。
+- 提交链：`7e6b399c`（P0 五文件）→ `83ae0964`（修 Flutter analyze 6 处告警）→ `6d0a97cfc9`（Swift async 修正）→ `06124e3325`（iOS Swift 改用已验证 API 重写）。
+- 期间 GitLab Actions 于 05:02–05:42 UTC 被账号邮箱验证拦截（`startup_failure`，横幅：Please verify your email address to run GitHub Actions workflows）；验证解除后 05:42 UTC 起 Build IPA 正常起跑。
