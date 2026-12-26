@@ -384,7 +384,7 @@ class UpdateManager: ObservableObject {
     }
 
     /// 并发小分块竞速（前 2 主代理 + 直连，64KB，各自 3.5s 超时）：按首块到达总耗时排序。
-    private func raceFastestCandidates(_ candidates: [(label: String, url: URL)]) -> [(label: String, url: URL)] {
+    private func raceFastestCandidates(_ candidates: [(label: String, url: URL)]) async -> [(label: String, url: URL)] {
         var targets: [(label: String, url: URL)] = []
         for item in candidates {
             let isDirect = item.label == "GitHub 直连"
