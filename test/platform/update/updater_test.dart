@@ -4,6 +4,8 @@
 /// 验证分平台安装分派；目录提供者注入临时目录，全程无真实网络 / 文件插件 / 原生通道。
 library;
 
+import 'dart:async';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -80,6 +82,7 @@ void main() {
   setUp(() {
     tempDir = Directory.systemTemp.createTempSync('vbox_upd_');
     hosts = <String>[];
+    Updater.sessionPreferredProxy = null;
   });
 
   tearDown(() {
@@ -93,6 +96,8 @@ void main() {
     bool android = true,
     String local = '3.1621.0',
     UpdateDirectoryProvider? directoryProvider,
+    bool? enableProbe,
+    Duration? streamIdleTimeout,
   }) {
     return Updater(
       client: client,
@@ -101,6 +106,8 @@ void main() {
       androidOverride: android,
       localVersion: local,
       directoryProvider: directoryProvider ?? () async => tempDir,
+      enableProbe: enableProbe ?? false,
+      streamIdleTimeout: streamIdleTimeout ?? const Duration(seconds: 2),
     );
   }
 
@@ -186,7 +193,7 @@ void main() {
 
       await u.download();
 
-      expect(hosts.first, 'ghfast.top'); // 降级链首位
+      expect(hosts.first, 'gh-proxy.com'); // 默认下载候选首位
       expect(u.isDownloading, isFalse);
       expect(u.hasDownloaded, isTrue);
       expect(u.downloadProgress, 1);
@@ -201,7 +208,7 @@ void main() {
           return _json(_releaseJson(tag: 'v3.9999.0'));
         }
         hosts.add(req.url.host);
-        if (req.url.host == 'ghfast.top') {
+        if (req.url.host == 'gh-proxy.com') {
           return http.Response('busy', 503);
         }
         return http.Response.bytes(bytes, 200);
@@ -211,7 +218,7 @@ void main() {
 
       await u.download();
 
-      expect(hosts, <String>['ghfast.top', 'gh-proxy.com']);
+      expect(hosts, <String>['gh-proxy.com', 'gh-proxy.org']);
       expect(u.hasDownloaded, isTrue);
     });
 
@@ -266,7 +273,8 @@ void main() {
       final Directory dir = await Directory.systemTemp.createTemp('vbox_update_resume');
       addTearDown(() => dir.delete(recursive: true));
       final File part =
-          File('${dir.path}/vbox_update.apk.part')..createSync(recursive: true);
+          File(Updater.partFilePath('${dir.path}/vbox_update.apk', '3.9999.0'))
+            ..createSync(recursive: true);
       part.writeAsBytesSync(head);
 
       final http.Client client = MockClient((http.Request req) async {
@@ -299,7 +307,8 @@ void main() {
           await Directory.systemTemp.createTemp('vbox_update_full');
       addTearDown(() => dir.delete(recursive: true));
       final File part =
-          File('${dir.path}/vbox_update.apk.part')..createSync(recursive: true);
+          File(Updater.partFilePath('${dir.path}/vbox_update.apk', '3.9999.0'))
+            ..createSync(recursive: true);
       part.writeAsBytesSync(utf8.encode('stale-stale'));
 
       final http.Client client = MockClient((http.Request req) async {
@@ -322,6 +331,149 @@ void main() {
           reason: '200 全量响应必须覆盖旧 .part，而不是追加');
     });
   });
+
+    test('候选池不含已下线的 ghfast.top 或假包 ghproxy.link', () async {
+      final http.Client client = MockClient((http.Request req) async {
+        if (req.url.host == 'api.github.com') {
+          return _json(_releaseJson(tag: 'v3.9999.0'));
+        }
+        hosts.add(req.url.host);
+        return http.Response('busy', 503);
+      });
+      final Updater u = build(client: client);
+      await u.check(force: true);
+      await u.download();
+      expect(u.downloadError, isNotNull);
+      expect(hosts, <String>['gh-proxy.com', 'gh-proxy.org', 'ghproxy.net', 'github.com']);
+      expect(hosts, isNot(contains('ghfast.top')));
+      expect(hosts, isNot(contains('ghproxy.link')));
+    });
+
+    test('HTTP 429 限流 → 跳过该源继续下一源下载成功', () async {
+      final List<int> bytes = utf8.encode('rate-limit-fallback-ok');
+      final http.Client client = MockClient((http.Request req) async {
+        if (req.url.host == 'api.github.com') {
+          return _json(_releaseJson(
+            tag: 'v3.9999.0',
+            digest: sha256.convert(bytes).toString(),
+          ));
+        }
+        hosts.add(req.url.host);
+        if (req.url.host == 'gh-proxy.com') {
+          return http.Response('Too Many Requests', 429);
+        }
+        return http.Response.bytes(bytes, 200);
+      });
+      final Updater u = build(client: client);
+      await u.check(force: true);
+      await u.download();
+      expect(hosts, <String>['gh-proxy.com', 'gh-proxy.org']);
+      expect(u.hasDownloaded, isTrue);
+      expect(File(u.downloadedPath!).readAsBytesSync(), bytes);
+    });
+
+    test('Content-Type 为 HTML 的源 → 直接判假包切下一源（不闪假完成）', () async {
+      final List<int> bytes = utf8.encode('real-binary-bytes');
+      final http.Client client = MockClient((http.Request req) async {
+        if (req.url.host == 'api.github.com') {
+          return _json(_releaseJson(
+            tag: 'v3.9999.0',
+            digest: sha256.convert(bytes).toString(),
+          ));
+        }
+        hosts.add(req.url.host);
+        if (req.url.host == 'gh-proxy.com') {
+          return http.Response('<!DOCTYPE html><html>proxy</html>', 200, headers: <String, String>{
+            'content-type': 'text/html; charset=utf-8',
+          });
+        }
+        return http.Response.bytes(bytes, 200);
+      });
+      final Updater u = build(client: client);
+      await u.check(force: true);
+      await u.download();
+      expect(hosts, <String>['gh-proxy.com', 'gh-proxy.org']);
+      expect(u.hasDownloaded, isTrue);
+      expect(File(u.downloadedPath!).readAsBytesSync(), bytes);
+    });
+
+    test('跨版本残留旧版本 .part 不被误拼（清理并按新版本从头下）', () async {
+      final List<int> fresh = utf8.encode('brand-new-version-binary');
+      final Directory dir = await Directory.systemTemp.createTemp('vbox_stale_part');
+      addTearDown(() => dir.delete(recursive: true));
+      // 模拟 3.9998.0 遗留的半截文件（旧代码固定命名与带旧版本命名都测）。
+      File('${dir.path}/vbox_update.apk.part').writeAsBytesSync(utf8.encode('old-version-half'));
+      File(Updater.partFilePath('${dir.path}/vbox_update.apk', '3.9998.0'))
+          .writeAsBytesSync(utf8.encode('old-version-half-2'));
+
+      final List<String?> ranges = <String?>[];
+      final http.Client client = MockClient((http.Request req) async {
+        if (req.url.host == 'api.github.com') {
+          return _json(_releaseJson(
+            tag: 'v3.9999.0',
+            digest: sha256.convert(fresh).toString(),
+          ));
+        }
+        ranges.add(req.headers['range']);
+        return http.Response.bytes(fresh, 200);
+      });
+      final Updater u = build(client: client, directoryProvider: () async => dir);
+      await u.check(force: true);
+      await u.download();
+      expect(u.hasDownloaded, isTrue);
+      expect(ranges, <String?>[null], reason: '跨版本旧 .part 已清理，不带旧 Range');
+      expect(File(u.downloadedPath!).readAsBytesSync(), fresh);
+    });
+
+    test('响应体挂起无数据 → 无数据看门狗超时切下一源成功', () async {
+      final List<int> bytes = utf8.encode('after-hang-success');
+      final List<String> hosts2 = <String>[];
+      final http.Client client = _StreamFakeClient((http.BaseRequest req) {
+        hosts2.add(req.url.host);
+        if (req.url.host == 'api.github.com') {
+          final List<int> j = utf8.encode(_releaseJson(
+            tag: 'v3.9999.0',
+            digest: sha256.convert(bytes).toString(),
+          ));
+          return http.StreamedResponse(Stream<List<int>>.value(j), 200,
+              contentLength: j.length,
+              headers: <String, String>{'content-type': 'application/json'});
+        }
+        if (req.url.host == 'gh-proxy.com') {
+          // 返回一个发出首块后永不结束的流（模拟代理回响应头后挂死）。
+          final StreamController<List<int>> ctrl = StreamController<List<int>>();
+          ctrl.add(utf8.encode('partial'));
+          addTearDown(() => ctrl.close());
+          return http.StreamedResponse(ctrl.stream, 200);
+        }
+        return http.StreamedResponse(Stream<List<int>>.value(bytes), 200,
+            contentLength: bytes.length);
+      });
+      final Updater u = build(
+        client: client,
+        streamIdleTimeout: const Duration(milliseconds: 300),
+      );
+      await u.check(force: true);
+      await u.download();
+      expect(hosts2, containsAllInOrder(<String>['gh-proxy.com', 'gh-proxy.org']));
+      expect(u.hasDownloaded, isTrue, reason: '挂死源超时后切到 gh-proxy.org 成功');
+      expect(File(u.downloadedPath!).readAsBytesSync(), bytes);
+    });
+
+    test('enableProbe 竞速选源开启时仍可正常下载完成', () async {
+      final List<int> bytes = utf8.encode('probe-enabled-download');
+      final http.Client client = MockClient((http.Request req) async {
+        if (req.url.host == 'api.github.com') {
+          return _json(_releaseJson(tag: 'v3.9999.0'));
+        }
+        return http.Response.bytes(bytes, 200);
+      });
+      final Updater u = build(client: client, enableProbe: true);
+      await u.check(force: true);
+      await u.download();
+      expect(u.hasDownloaded, isTrue);
+      expect(u.downloadSourceLabel.isNotEmpty, isTrue);
+    });
 
   group('install：分平台安装分派', () {
     Future<Updater> downloaded(_FakeBridge bridge) async {
@@ -380,4 +532,15 @@ void main() {
       expect(u.isMinimized, isFalse);
     });
   });
+}
+
+/// 支持自定义 `StreamedResponse` 的假 http.Client（用于测试挂起流超时）。
+class _StreamFakeClient extends http.BaseClient {
+  _StreamFakeClient(this._handler);
+
+  final http.StreamedResponse Function(http.BaseRequest) _handler;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async =>
+      _handler(request);
 }

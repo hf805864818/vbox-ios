@@ -1,23 +1,16 @@
-/// 平台层：自更新器（批次 K · K-更1）。
+/// 平台层：自更新器（批次 K · K-更1；2026-12 下载链与断点续传优化版）。
 ///
-/// 唯一真相源：
-/// - iOS `vbox/Services/UpdateManager.swift`（检查 GitHub Releases → 版本清洗比较
-///   → 三级代理降级链下载 → 分平台安装）
-/// - 主方案 §S.3（自动更新设计）/ §S.4（Android 自更新）/ §S.7（版本分发渠道）
-/// - 领域模型 [UpdateManifest]（本仓库 `lib/domain/entities/update/update_manifest.dart`）
-///
-/// 职责（对齐 iOS）：
-/// 1. `check`：拉取 GitHub Releases `?per_page=1` → 归一为 [UpdateManifest] →
-///    与 [AppInfo.version] 数值化比较；5 分钟内非强制检查走内存缓存短路。
-/// 2. `download`：按 [RemoteSourceStrategy] 三级降级链（主代理 → 备用代理 → 直连）
-///    流式下载当前平台资产 → 可选 SHA-256 校验；进度经 [ChangeNotifier] 广播。
-/// 3. `install`：Android 走 [UpdateInstallBridge]（应用内安装器 + 未知来源授权引导）；
-///    桌面端交给系统默认程序打开安装包，失败回退发布页。
-///
-/// 设计：`http.Client` / [UpdateInstallBridge] / 目录提供者 / 平台 / 本地版本全部可注入，
-/// 单测不依赖真实网络、文件系统插件或原生通道。
+/// 对齐 iOS `vbox/Services/UpdateManager.swift`（2026-12 同步优化）：
+/// 1. `check`：GitHub Releases `?per_page=1`（直连超时/失败自动回退公共加速代理拉 API JSON）
+///    → 归一为 [UpdateManifest] → 与本地版本数值比较；5 分钟内存缓存；
+/// 2. `download`：可用加速代理池（`gh-proxy.com` / `gh-proxy.org` / `ghproxy.net` 慢备胎 + 直连 GitHub），
+///    生产环境默认先做**小分块并发竞速选最快源**，并记忆本会话最快源；
+///    429/403 冷却跳过；流式落盘 `.part`（按版本号区分文件防跨版本拼接），支持真 Range 断点续传
+///    （206 追加 / 200 覆盖重写）；15s 无数据看门狗超时切源；HTML 假包提前拦截 + SHA-256 校验；
+/// 3. `install`：Android 走 [UpdateInstallBridge]；桌面交给系统默认程序打开，失败回退发布页。
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -30,7 +23,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/utils/logger.dart';
-import '../../domain/entities/remote_source/remote_strategy.dart';
 import '../../domain/entities/update/update_manifest.dart';
 import 'update_install_bridge.dart';
 
@@ -54,7 +46,15 @@ class Updater extends ChangeNotifier {
     UpdatePlatform? platformOverride,
     bool? androidOverride,
     UpdateDirectoryProvider? directoryProvider,
+    bool? enableProbe,
+    Duration streamIdleTimeout = defaultStreamIdleTimeout,
+    List<String>? downloadProxies,
   })  : _client = client ?? http.Client(),
+        _enableProbe = enableProbe ?? (client == null),
+        _streamIdleTimeout = streamIdleTimeout,
+        _downloadProxies = List<String>.unmodifiable(
+          downloadProxies ?? defaultDownloadProxies,
+        ),
         _bridge = bridge ?? MethodChannelUpdateInstallBridge(),
         _platformOverride = platformOverride,
         _isAndroid = androidOverride ?? Platform.isAndroid,
@@ -78,14 +78,43 @@ class Updater extends ChangeNotifier {
   /// 非强制检查的最小间隔（对齐 iOS `checkInterval = 300s`）。
   static const Duration checkInterval = Duration(minutes: 5);
 
-  /// 慢速源阈值：低于该速率即视为「该源不可用」（对齐 iOS
-  /// `UpdateManager.DownloadDelegate.minSpeed = 5120` B/s）。
-  static const double minSpeedBps = 5120;
+  /// 慢速源阈值：低于该速率视为「该源过慢」（10 KB/s；切换已支持真续传，损失小）。
+  static const double minSpeedBps = 10240;
 
-  /// 慢速持续多久判定该源不可用（对齐 iOS `slowTolerance = 8` 秒）。
-  static const Duration slowTolerance = Duration(seconds: 8);
+  /// 慢速持续多久判定该源不可用。
+  static const Duration slowTolerance = Duration(seconds: 12);
+
+  /// 响应体流无数据看门狗超时（连续无 chunk 到达即切源；治代理回响应头后挂死）。
+  static const Duration defaultStreamIdleTimeout = Duration(seconds: 15);
+
+  /// 下载候选代理池（2026-12 实测可用池；剔除 NXDOMAIN 的 ghfast.top 与返回 HTML 的 ghproxy.link）。
+  /// 慢备胎 `ghproxy.net` 放最后。
+  static const List<String> defaultDownloadProxies = <String>[
+    'https://gh-proxy.com',
+    'https://gh-proxy.org',
+    'https://ghproxy.net',
+  ];
+
+  /// 本会话记忆的最快加速源前缀（如 `https://gh-proxy.org`；进程内共享，跨冷启动不持久化）。
+  static String? sessionPreferredProxy;
+
+  /// 429 / 403 限流冷却时长。
+  static const Duration rateLimitCooldown = Duration(minutes: 10);
+
+  /// 期望 `.part` 路径（带版本号，避免不同版本残留包拼字节）。供实现与单测共用。
+  @visibleForTesting
+  static String partFilePath(String destPath, String version) {
+    final String safe = version.trim().isEmpty
+        ? 'latest'
+        : version.trim().replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
+    return '$destPath.$safe.part';
+  }
 
   final http.Client _client;
+  final bool _enableProbe;
+  final Duration _streamIdleTimeout;
+  final List<String> _downloadProxies;
+  final Map<String, DateTime> _cooldownUntil = <String, DateTime>{};
   final UpdateInstallBridge _bridge;
 
   /// 分发仓库属主。
@@ -101,7 +130,7 @@ class Updater extends ChangeNotifier {
   final bool _isAndroid;
   final UpdateDirectoryProvider _directoryProvider;
 
-  // ─────────────── 检查状态（对齐 iOS @Published）───────────────
+  // ─────────────── 检查状态 ───────────────
   bool _isChecking = false;
   bool _hasUpdate = false;
   String _latestVersion = '';
@@ -117,6 +146,11 @@ class Updater extends ChangeNotifier {
   String? _downloadedPath;
   String? _downloadError;
   String? _installMessage;
+  String _downloadSourceLabel = '';
+  String _downloadStatusHint = '';
+  double _downloadSpeedBps = 0;
+  int _downloadedBytes = 0;
+  int _totalBytes = 0;
 
   /// 是否已缩小为悬浮气泡（对齐 iOS `isMinimized`）。
   bool _isMinimized = false;
@@ -127,6 +161,7 @@ class Updater extends ChangeNotifier {
   DateTime? _lastCheckAt;
   int _downloadToken = 0;
   bool _disposed = false;
+  DateTime _lastUiEmitAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   // ─────────────── 只读状态 ───────────────
 
@@ -145,17 +180,14 @@ class Updater extends ChangeNotifier {
   /// 当前平台安装包下载地址（无则 null）。
   String? get downloadUrl => _downloadUrl;
 
-  /// 分享用的下载地址（对齐 iOS `UpdateManager.shareURL`）。
-  ///
-  /// 与下载相同的代理顺序：主代理前缀 + 原始地址；未检查出下载地址时回退到
-  /// GitHub Releases 最新 IPA 直链。分享出去后对方可快速下载安装。
+  /// 分享用的下载地址（主代理前缀 + 原始地址；未检查出下载地址时回退最新 IPA 直链）。
   String get shareUrl {
     final String fallback =
         'https://github.com/$repoOwner/$repoName/releases/latest/download/vbox.ipa';
     final String raw = _downloadUrl ?? fallback;
-    const List<ProxyHost> proxies = RemoteSourceStrategy.proxyHosts;
-    if (proxies.isNotEmpty) {
-      return '${proxies.first.host}/$raw';
+    if (_isGitHubAssetHost(Uri.tryParse(raw)?.host ?? '')) {
+      final String proxy = sessionPreferredProxy ?? _downloadProxies.first;
+      return '$proxy/$raw';
     }
     return raw;
   }
@@ -184,7 +216,22 @@ class Updater extends ChangeNotifier {
   /// 下载失败信息。
   String? get downloadError => _downloadError;
 
-  /// 安装引导信息（如「未知来源」授权提示；null = 无）。
+  /// 当前下载源标签（如「加速源 gh-proxy.com」/「GitHub 直连」；测速阶段为空）。
+  String get downloadSourceLabel => _downloadSourceLabel;
+
+  /// 阶段提示（如「正在选择最快下载源…」/「正在切换加速源…」）。
+  String get downloadStatusHint => _downloadStatusHint;
+
+  /// 实时速度（字节/秒）。
+  double get downloadSpeedBps => _downloadSpeedBps;
+
+  /// 当前已下载字节数（含续传已落盘部分）。
+  int get downloadedBytes => _downloadedBytes;
+
+  /// 完整安装包总字节数（未知为 0）。
+  int get totalBytes => _totalBytes;
+
+  /// 安装引导信息。
   String? get installMessage => _installMessage;
 
   /// 是否已缩小为悬浮气泡。
@@ -239,28 +286,40 @@ class Updater extends ChangeNotifier {
     _emit();
   }
 
-  /// 拉取 GitHub Releases 最新一条并归一为 [UpdateManifest]。
+  /// 拉取 GitHub Releases 最新一条：直连优先，失败/超时/非 200 回退加速代理拉 API JSON。
   Future<UpdateManifest?> _fetchManifest() async {
-    final Uri uri = Uri.parse(
-      'https://api.github.com/repos/$repoOwner/$repoName/releases?per_page=1',
-    );
-    final http.Response res = await _client.get(uri, headers: <String, String>{
-      'user-agent': 'Mozilla/5.0',
-      'accept': 'application/vnd.github+json',
-    }).timeout(const Duration(seconds: 10));
-    if (res.statusCode != 200) {
-      throw HttpException('HTTP ${res.statusCode}');
+    const String apiPath = '/repos/$repoOwner/$repoName/releases?per_page=1';
+    final List<Uri> uris = <Uri>[
+      Uri.parse('https://api.github.com$apiPath'),
+      Uri.parse('https://gh-proxy.com/https://api.github.com$apiPath'),
+      Uri.parse('https://gh-proxy.org/https://api.github.com$apiPath'),
+    ];
+    Object? lastError;
+    for (final Uri uri in uris) {
+      try {
+        final http.Response res = await _client.get(uri, headers: <String, String>{
+          'user-agent': 'Mozilla/5.0',
+          'accept': 'application/vnd.github+json',
+        }).timeout(const Duration(seconds: 8));
+        if (res.statusCode != 200) {
+          throw HttpException('HTTP ${res.statusCode}');
+        }
+        final Object? decoded = jsonDecode(utf8.decode(res.bodyBytes));
+        if (decoded is List && decoded.isNotEmpty) {
+          return UpdateManifest.fromGitHubRelease(decoded.first);
+        }
+      } catch (e) {
+        lastError = e;
+        AppLog.warn(logTag, '版本检查通道失败：${uri.host}', error: e);
+      }
     }
-    final Object? decoded = jsonDecode(utf8.decode(res.bodyBytes));
-    if (decoded is List && decoded.isNotEmpty) {
-      return UpdateManifest.fromGitHubRelease(decoded.first);
-    }
+    if (lastError != null) throw lastError;
     return null;
   }
 
   // ─────────────── 下载安装包 ───────────────
 
-  /// 下载当前平台安装包（三级代理降级链 + 可选 SHA-256 校验）。
+  /// 下载当前平台安装包（候选代理 + 竞速/记忆选源 + 流式落盘真续传 + 校验）。
   Future<void> download() async {
     final UpdateAsset? asset = _asset;
     final String url = asset?.url ?? '';
@@ -275,32 +334,53 @@ class Updater extends ChangeNotifier {
     _downloadError = null;
     _downloadedPath = null;
     _installMessage = null;
+    _downloadSourceLabel = '';
+    _downloadSpeedBps = 0;
+    _downloadedBytes = 0;
+    _totalBytes = asset.sizeBytes;
     _emit();
 
     final int token = ++_downloadToken;
     final Directory dir = await _directoryProvider();
+    if (!dir.existsSync()) await dir.create(recursive: true);
     final File dest = File(p.join(dir.path, 'vbox_update${_extensionFor(_platform)}'));
-    final List<String> candidates = RemoteSourceStrategy.candidates(url);
-    AppLog.info(logTag, '下载地址 ${candidates.length} 个（主代理 → 备用代理 → 直连）');
+    final String partPath = partFilePath(dest.path, _latestVersion);
+    final File part = File(partPath);
 
-    for (final String candidate in candidates) {
+    // 清理旧版本残留 .part（防止跨版本拼字节，也释放磁盘）。
+    _cleanupStaleParts(dir, dest.path, partPath);
+
+    List<String> candidates = _orderedCandidates(url);
+    if (_enableProbe && candidates.length > 1) {
+      _downloadStatusHint = '正在选择最快下载源…';
+      _emit();
+      candidates = await _raceCandidates(candidates, token);
+    }
+    if (token != _downloadToken) return;
+
+    for (int i = 0; i < candidates.length; i++) {
       if (token != _downloadToken) return;
+      final String candidate = candidates[i];
+      _currentSourceReset(candidate, i > 0);
+      _emit();
       try {
-        await _downloadTo(Uri.parse(candidate), dest, token);
-        final String expected = asset?.sha256 ?? '';
+        await _downloadTo(Uri.parse(candidate), dest, part, token);
+        if (token != _downloadToken) return;
+        final String expected = (asset.sha256).toLowerCase();
         if (expected.isNotEmpty) {
           final String actual = await _sha256File(dest);
           if (actual != expected) {
-            // 坏包清除（含 .part）：避免下次「续传坏块」循环失败。
             if (await dest.exists()) await dest.delete();
-            final File part = File('${dest.path}.part');
             if (await part.exists()) await part.delete();
             throw StateError('安装包 SHA-256 校验失败');
           }
         }
+        _rememberPreferredProxy(candidate);
         _downloadProgress = 1;
         _downloadedPath = dest.path;
         _isDownloading = false;
+        _downloadStatusHint = '';
+        _downloadSpeedBps = 0;
         _emit();
         AppLog.info(logTag, '安装包下载完成：${dest.path}');
         return;
@@ -312,19 +392,182 @@ class Updater extends ChangeNotifier {
 
     _downloadError = '所有下载源均失败，请检查网络';
     _isDownloading = false;
+    _downloadStatusHint = '';
+    _downloadSpeedBps = 0;
     _emit();
   }
 
-  /// 流式下载单个候选地址到 [dest]，逐块更新进度。
-  ///
-  /// 断点续传（本轮对齐 iOS `URLSession` 下载语义的补齐）：写入走
-  /// `<dest>.part` 中转，完成后原子重命名；续传时若 `.part` 已存在则携带
-  /// `Range: bytes=<len>-` 请求，响应 `206` 追加剩余字节，`200`（服务端
-  /// 不支持 Range / 资源已变）则全量重写。SHA-256 校验失败清空 `.part`
-  /// （防坏块循环续传）。
-  Future<void> _downloadTo(Uri uri, File dest, int token) async {
-    final File part = File('${dest.path}.part');
-    final int resumeFrom = part.existsSync() ? part.lengthSync() : 0;
+  void _currentSourceReset(String candidate, bool isSwitch) {
+    _downloadSourceLabel = _sourceLabel(candidate);
+    _downloadStatusHint = isSwitch ? '已切换加速源（断点续传）…' : '';
+  }
+
+  static String _sourceLabel(String candidateUrl) {
+    final Uri? u = Uri.tryParse(candidateUrl);
+    final String host = u?.host ?? '';
+    if (host == 'github.com') return 'GitHub 直连';
+    for (final String p in defaultDownloadProxies) {
+      if (candidateUrl.startsWith('$p/')) {
+        final String h = Uri.parse(p).host;
+        return h == 'ghproxy.net' ? '备用加速源 $h' : '加速源 $h';
+      }
+    }
+    return '下载源 $host';
+  }
+
+  /// 清理非当前版本或旧版固定命名残留的 .part 文件（best-effort）。
+  void _cleanupStaleParts(Directory dir, String destPath, String keepPartPath) {
+    final String baseName = p.basename(destPath);
+    try {
+      for (final FileSystemEntity f in dir.listSync()) {
+        if (f is! File) continue;
+        final String name = p.basename(f.path);
+        if (!name.startsWith('$baseName') || !name.endsWith('.part')) continue;
+        if (f.path == keepPartPath) continue;
+        try {
+          f.deleteSync();
+        } catch (_) {
+          // 占用中忽略。
+        }
+      }
+    } catch (_) {
+      // 目录遍历失败不影响下载。
+    }
+  }
+
+  /// 生成下载候选 URL 列表：可用代理（去冷却、记忆最快源优先）+ 直连兜底。
+  List<String> _orderedCandidates(String rawUrl) {
+    final String host = Uri.tryParse(rawUrl)?.host ?? '';
+    if (!_isGitHubAssetHost(host)) return <String>[rawUrl];
+
+    final DateTime now = DateTime.now();
+    List<String> active = _downloadProxies.where((String p) {
+      final DateTime? until = _cooldownUntil[p];
+      return until == null || until.isBefore(now);
+    }).toList();
+    if (active.isEmpty) active = List<String>.of(_downloadProxies);
+
+    final String? pref = sessionPreferredProxy;
+    if (pref != null && active.contains(pref)) {
+      active = <String>[pref, ...active.where((String p) => p != pref)];
+    }
+    return <String>[
+      for (final String proxy in active) '$proxy/$rawUrl',
+      rawUrl,
+    ];
+  }
+
+  static bool _isGitHubAssetHost(String host) =>
+      host == 'github.com' ||
+      host == 'api.github.com' ||
+      host == 'raw.githubusercontent.com' ||
+      host.endsWith('.github.io');
+
+  static String? _proxyPrefixOf(String candidateUrl) {
+    for (final String p in defaultDownloadProxies) {
+      if (candidateUrl.startsWith('$p/')) return p;
+    }
+    return null;
+  }
+
+  void _rememberPreferredProxy(String candidateUrl) {
+    final String? prefix = _proxyPrefixOf(candidateUrl);
+    if (prefix != null) sessionPreferredProxy = prefix;
+  }
+
+  /// 并发小分块竞速（前 2 个主代理 + 直连）选出最快首块源，放在候选列表最前。
+  Future<List<String>> _raceCandidates(List<String> candidates, int token) async {
+    final List<String> probeTargets = <String>[];
+    for (final String c in candidates) {
+      final String? prefix = _proxyPrefixOf(c);
+      if (prefix != null && !probeTargets.any((String u) => _proxyPrefixOf(u) == prefix)) {
+        // 只竞速前两个主代理（.net 慢备胎不浪费 64KB 探测流量）。
+        if (!prefix.contains('ghproxy.net') && probeTargets.length < 2) {
+          probeTargets.add(c);
+        }
+      } else if (prefix == null && !probeTargets.contains(c) && probeTargets.length < 3) {
+        probeTargets.add(c);
+      }
+    }
+    if (probeTargets.isEmpty) return candidates;
+
+    final List<Future<MapEntry<String, Duration>?>> tasks =
+        <Future<MapEntry<String, Duration>?>>[
+      for (final String u in probeTargets) _probeOne(u),
+    ];
+    List<MapEntry<String, Duration>?> results;
+    try {
+      results = await Future.wait(tasks).timeout(const Duration(seconds: 5));
+    } catch (_) {
+      return candidates;
+    }
+    if (token != _downloadToken) return candidates;
+
+    final List<MapEntry<String, Duration>> ok = results
+        .whereType<MapEntry<String, Duration>>()
+        .toList()
+      ..sort((MapEntry<String, Duration> a, MapEntry<String, Duration> b) =>
+          a.value.compareTo(b.value));
+    if (ok.isEmpty) return candidates;
+
+    final Set<String> ordered = <String>{
+      for (final MapEntry<String, Duration> e in ok) e.key,
+      ...candidates,
+    };
+    final List<String> out = ordered.toList();
+    AppLog.info(logTag, '竞速选源结果：$out');
+    return out;
+  }
+
+  Future<MapEntry<String, Duration>?> _probeOne(String url) async {
+    final Stopwatch sw = Stopwatch()..start();
+    try {
+      final http.Request req = http.Request('GET', Uri.parse(url))
+        ..headers['user-agent'] = 'Mozilla/5.0'
+        ..headers['range'] = 'bytes=0-65535';
+      final http.StreamedResponse res =
+          await _client.send(req).timeout(const Duration(milliseconds: 3500));
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        await res.stream.drain<void>();
+        return null;
+      }
+      final StreamIterator<List<int>> it = StreamIterator<List<int>>(res.stream);
+      try {
+        final bool has = await it.moveNext().timeout(
+              const Duration(milliseconds: 3500),
+            );
+        if (!has || it.current.isEmpty ||
+            _looksLikeHtml(it.current, res.headers['content-type'])) {
+          return null;
+        }
+        sw.stop();
+        return MapEntry<String, Duration>(url, sw.elapsed);
+      } finally {
+        await it.cancel();
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _markCooldown(Uri uri) {
+    String? prefix = _proxyPrefixOf(uri.toString());
+    if (prefix == null && uri.host == 'github.com') prefix = uri.toString();
+    if (prefix != null) {
+      _cooldownUntil[prefix] = DateTime.now().add(rateLimitCooldown);
+      AppLog.warn(logTag, '源触发限流（429/403），冷却 10 分钟：$prefix');
+    }
+  }
+
+  /// 流式下载单个候选地址到 `.part`，支持 206 续传 / 200 重写，带无数据看门狗与 HTML 拦截。
+  Future<void> _downloadTo(
+    Uri uri,
+    File dest,
+    File part,
+    int token,
+  ) async {
+    final int resumeFrom =
+        part.existsSync() && part.lengthSync() > 0 ? part.lengthSync() : 0;
 
     final http.Request req = http.Request('GET', uri)
       ..headers['user-agent'] = 'Mozilla/5.0';
@@ -332,72 +575,124 @@ class Updater extends ChangeNotifier {
       req.headers['range'] = 'bytes=$resumeFrom-';
     }
     final http.StreamedResponse res =
-        await _client.send(req).timeout(const Duration(seconds: 30));
-    if (res.statusCode < 200 || res.statusCode >= 300) {
+        await _client.send(req).timeout(const Duration(seconds: 20));
+
+    if (res.statusCode == 429 || res.statusCode == 403) {
+      _markCooldown(uri);
       throw HttpException('HTTP ${res.statusCode}');
     }
+    if (res.statusCode != 200 && res.statusCode != HttpStatus.partialContent) {
+      throw HttpException('HTTP ${res.statusCode}');
+    }
+    final String? ct = res.headers['content-type'];
+    if (ct != null && ct.toLowerCase().contains('text/html')) {
+      throw StateError('源返回 HTML 网页而非安装包');
+    }
+
     final bool appending =
         resumeFrom > 0 && res.statusCode == HttpStatus.partialContent;
-    final int total = (res.contentLength ?? 0) + (appending ? resumeFrom : 0);
-    final IOSink sink = part.openWrite(mode: appending ? FileMode.append : FileMode.write);
-    int received = appending ? resumeFrom : 0;
+    final int declared = res.contentLength ?? 0;
+    final int assetSize = _asset?.sizeBytes ?? 0;
+    final int total = appending
+        ? (declared > 0 ? declared + resumeFrom : assetSize)
+        : (declared > 0 ? declared : assetSize);
 
-    // 慢速源守卫（对齐 iOS `DownloadDelegate.didWriteData` 的速率检测）：
-    //   每 ≥1s 采样整体速率；低于 [minSpeedBps] 且持续 [slowTolerance] 就把当前源
-    //   判失败并抛错，由调用侧的三级代理链切到下一个候选。iOS 语义是
-    //   「速度过慢 → 取消当前 session → onComplete(.failure) → 外层切源」，此处等价。
-    int lastSampleBytes = received;
-    DateTime lastSampleAt = DateTime.now();
-    DateTime? slowSince;
-
+    final IOSink sink = part.openWrite(
+      mode: appending ? FileMode.append : FileMode.write,
+    );
     try {
-      await for (final List<int> chunk in res.stream) {
-        if (token != _downloadToken) {
-          throw const _DownloadCancelled();
-        }
-        sink.add(chunk);
-        received += chunk.length;
-        if (total > 0) {
-          _downloadProgress = received / total;
-          _emit();
-        }
-
-        final DateTime now = DateTime.now();
-        final Duration gap = now.difference(lastSampleAt);
-        if (gap >= const Duration(seconds: 1)) {
-          final double speedBps =
-              (received - lastSampleBytes) * 1000 / gap.inMilliseconds;
-          lastSampleBytes = received;
-          lastSampleAt = now;
-          if (speedBps < minSpeedBps && received > 0) {
-            slowSince ??= now;
-            if (now.difference(slowSince) >= slowTolerance) {
-              AppLog.warn(
-                logTag,
-                '下载速度过慢（${(speedBps / 1024).round()}KB/s 持续 '
-                '${slowTolerance.inSeconds}s），切换源：$uri',
+      int received = appending ? resumeFrom : 0;
+      bool firstChunk = true;
+      final StreamIterator<List<int>> it = StreamIterator<List<int>>(res.stream);
+      DateTime lastSampleAt = DateTime.now();
+      DateTime lastEmitAt = DateTime.now();
+      int lastSampleBytes = received;
+      DateTime? slowSince;
+      try {
+        while (true) {
+          if (token != _downloadToken) throw const _DownloadCancelled();
+          final bool hasNext = await it.moveNext().timeout(
+            _streamIdleTimeout,
+            onTimeout: () {
+              throw StateError(
+                '下载无进展超时（${_streamIdleTimeout.inSeconds}s），切换源',
               );
-              throw StateError('下载速度过慢，切换源');
+            },
+          );
+          if (!hasNext) break;
+          final List<int> chunk = it.current;
+          if (chunk.isEmpty) continue;
+          if (firstChunk) {
+            firstChunk = false;
+            if (_looksLikeHtml(chunk, ct)) {
+              throw StateError('源返回网页内容而非安装包，切换源');
             }
-          } else {
-            slowSince = null;
+          }
+          sink.add(chunk);
+          received += chunk.length;
+
+          final DateTime now = DateTime.now();
+          // 节流 UI 刷新（最多每 150ms 一次，避免高频重建）。
+          if (now.difference(lastEmitAt).inMilliseconds >= 150) {
+            lastEmitAt = now;
+            _downloadProgress = total > 0
+                ? (received / total).clamp(0.0, 1.0)
+                : _downloadProgress;
+            _downloadedBytes = received;
+            _totalBytes = total;
+            _emit();
+          }
+
+          // 每秒采样一次速度做慢速守卫。
+          final int gapMs = now.difference(lastSampleAt).inMilliseconds;
+          if (gapMs >= 1000) {
+            final double speedBps = (received - lastSampleBytes) * 1000 / gapMs;
+            lastSampleBytes = received;
+            lastSampleAt = now;
+            _downloadSpeedBps = speedBps;
+            if (speedBps < minSpeedBps && received > (appending ? resumeFrom : 0)) {
+              slowSince ??= now;
+              if (now.difference(slowSince) >= slowTolerance) {
+                AppLog.warn(logTag, '源持续慢速（${(speedBps / 1024).round()}KB/s），断点切换');
+                throw StateError('下载速度过慢，切换源');
+              }
+            } else {
+              slowSince = null;
+            }
           }
         }
+        await sink.flush();
+      } finally {
+        await it.cancel();
       }
-      await sink.flush();
     } finally {
       await sink.close();
     }
-    // 完成即原子替换（校验失败由调用侧清 .part，不影响下次续传重下）。
+
+    if (token != _downloadToken) throw const _DownloadCancelled();
     if (dest.existsSync()) await dest.delete();
     await part.rename(dest.path);
   }
 
-  /// 取消下载（对齐 iOS `cancelDownload`）。
+  static bool _looksLikeHtml(List<int> chunk, String? contentType) {
+    if (contentType != null && contentType.toLowerCase().contains('text/html')) {
+      return true;
+    }
+    for (int i = 0; i < chunk.length && i < 64; i++) {
+      final int b = chunk[i];
+      if (b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D) continue;
+      return b == 0x3C; // '<'
+    }
+    return false;
+  }
+
+  /// 取消下载（保留当前版本 `.part` 以便再次下载时续传）。
   void cancelDownload() {
     _downloadToken++;
     _isDownloading = false;
     _downloadProgress = 0;
+    _downloadSpeedBps = 0;
+    _downloadStatusHint = '';
     _emit();
     AppLog.info(logTag, '用户取消下载');
   }

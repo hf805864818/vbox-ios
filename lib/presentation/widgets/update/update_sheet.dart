@@ -309,9 +309,63 @@ class UpdateSheet extends StatelessWidget {
               ),
             ],
           ),
+          const SizedBox(height: VboxSpacing.xs),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  _sizeProgressText(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: VboxTypography.s12,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              Text(
+                _speedText(),
+                style: TextStyle(
+                  fontSize: VboxTypography.s12,
+                  color: scheme.primary,
+                ),
+              ),
+            ],
+          ),
+          if (updater.downloadStatusHint.isNotEmpty ||
+              updater.downloadSourceLabel.isNotEmpty) ...<Widget>[
+            const SizedBox(height: VboxSpacing.xs),
+            Text(
+              updater.downloadStatusHint.isNotEmpty
+                  ? updater.downloadStatusHint
+                  : updater.downloadSourceLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: VboxTypography.s12,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
         ],
       ),
     );
+  }
+
+  String _sizeProgressText() {
+    final int d = updater.downloadedBytes;
+    final int t = updater.totalBytes;
+    final String dMb = (d / 1048576).toStringAsFixed(1);
+    if (t <= 0) return '已下载 $dMb MB';
+    final String tMb = (t / 1048576).toStringAsFixed(1);
+    return '$dMb / $tMb MB';
+  }
+
+  String _speedText() {
+    final double bps = updater.downloadSpeedBps;
+    if (bps >= 1048576) return '${(bps / 1048576).toStringAsFixed(2)} MB/s';
+    if (bps >= 1024) return '${(bps / 1024).toStringAsFixed(0)} KB/s';
+    return '0 KB/s';
   }
 
   /// 主操作按钮（马上升级 / 取消下载 / 安装更新）。

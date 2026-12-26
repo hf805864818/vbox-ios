@@ -170,6 +170,31 @@ struct UpdateSheet: View {
                                 .foregroundColor(.secondary)
                         }
                         .padding(.horizontal, 40)
+
+                        VStack(spacing: 3) {
+                            HStack {
+                                Text(updateManager.downloadSizeText.isEmpty ? "已下载 0.0 MB" : updateManager.downloadSizeText)
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.secondary)
+                                Spacer()
+                                if !updateManager.downloadSpeedText.isEmpty {
+                                    Text(updateManager.downloadSpeedText)
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundColor(Color(hex: "00A8FF"))
+                                }
+                            }
+                            HStack {
+                                Text(updateManager.downloadStatusHint.isEmpty
+                                     ? updateManager.downloadSourceLabel
+                                     : updateManager.downloadStatusHint)
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                                Spacer()
+                            }
+                        }
+                        .padding(.horizontal, 40)
+                        .padding(.top, 4)
                     }
                 }
 
