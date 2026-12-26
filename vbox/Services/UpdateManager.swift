@@ -5,7 +5,7 @@ import CryptoKit
 
 /// 自动更新管理器 — 检查GitHub Releases版本更新，支持APP内下载安装
 ///
-/// 2026-12 下载链优化版（P0，基于已验证可编译的 URLSessionDownloadDelegate / downloadTask API）：
+/// 2026-12 下载链优化版（P0，URLSession.shared.bytes(for:) 逐字节流式落盘 → 真断点续传）：
 /// 1. 候选池换成实测可用的 gh-proxy.com / gh-proxy.org / ghproxy.net（慢备胎）+ 直连 GitHub，
 ///    剔除解析失败的 ghfast.top；成功后记住本次会话最快源（下次优先）。
 /// 2. 版本检查 API 直连失败自动回退加速代理拉 JSON。
@@ -266,167 +266,11 @@ class UpdateManager: ObservableObject {
         return urls
     }
 
-    // MARK: - 下载代理（URLSession downloadTask delegate：流式缓冲下载 + 速度检测 + 响应校验）
+    // MARK: - 流式下载（URLSession.shared.bytes(for:) 逐字节落盘 .part → 真断点续传）
 
-    private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
-        var onProgress: ((Int64, Int64, Double) -> Void)?
-        var onComplete: ((Result<URL, Error>) -> Void)?
-        var onStatus: ((Int) -> Void)?
-
-        var startTime: Date = Date()
-        private var downloadedTempURL: URL?
-
-        /// 续传支持
-        var resumeOffset: Int64 = 0
-        var totalFileSize: Int64 = 0
-        /// 响应状态码（200 / 206 / 429 ...）
-        var statusCode: Int = 0
-        /// 已判定失败（防重复回调）
-        var finished: Bool = false
-
-        // 速度检测
-        private var lastBytes: Int64 = 0
-        private var lastCheckTime: Date = Date()
-        private var slowStartTime: Date? = nil
-        private let minSpeed: Double = 10240          // 10 KB/s
-        private let slowTolerance: TimeInterval = 12  // 持续慢速12秒则切源
-
-        private func reject(_ reason: String) {
-            if finished { return }
-            finished = true
-            print("[UpdateManager] 响应被拒绝: \(reason)")
-            session?.invalidateAndCancel()
-            onComplete?(.failure(NSError(domain: "UpdateManager", code: -403,
-                userInfo: [NSLocalizedDescriptionKey: reason])))
-        }
-
-        weak var session: URLSession?
-
-        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-            if finished { return }
-            self.session = session
-            let now = Date()
-
-            // 首个数据块到来时读取响应头：状态码 / Content-Type / 完整大小
-            if statusCode == 0, let httpResp = downloadTask.response as? HTTPURLResponse {
-                statusCode = httpResp.statusCode
-                onStatus?(statusCode)
-                if statusCode != 200 && statusCode != 206 {
-                    reject("HTTP \(statusCode)")
-                    return
-                }
-                let ctA = httpResp.allHeaderFields["Content-Type"] as? String
-                let ctB = httpResp.allHeaderFields["content-type"] as? String
-                let ct = (ctA ?? ctB ?? "").lowercased()
-                if ct.contains("text/html") {
-                    reject("返回网页内容，切换源")
-                    return
-                }
-
-                if let cr = (httpResp.allHeaderFields["Content-Range"] as? String) ?? (httpResp.allHeaderFields["content-range"] as? String),
-                   let totalStr = cr.components(separatedBy: "/").last?.trimmingCharacters(in: .whitespaces),
-                   let total = Int64(totalStr) {
-                    totalFileSize = total
-                }
-                if totalFileSize == 0 && totalBytesExpectedToWrite > 0 {
-                    totalFileSize = resumeOffset + totalBytesExpectedToWrite
-                }
-            }
-
-            if totalFileSize == 0 && totalBytesExpectedToWrite > 0 {
-                totalFileSize = resumeOffset + totalBytesExpectedToWrite
-            }
-
-            let overallBytes = resumeOffset + totalBytesWritten
-            let overallTotal = totalFileSize > 0 ? totalFileSize : (resumeOffset + totalBytesExpectedToWrite)
-
-            // 速度检测（每秒检查一次）
-            let elapsed = now.timeIntervalSince(lastCheckTime)
-            var speed = 0.0
-            if elapsed >= 1.0 {
-                let bytesInInterval = overallBytes - lastBytes
-                speed = Double(bytesInInterval) / elapsed
-                lastBytes = overallBytes
-                lastCheckTime = now
-
-                if speed < minSpeed && overallBytes > resumeOffset {
-                    if slowStartTime == nil {
-                        slowStartTime = now
-                    } else if now.timeIntervalSince(slowStartTime!) >= slowTolerance {
-                        print("[UpdateManager] 速度过慢(\(String(format: "%.0f", speed / 1024))KB/s)持续\(Int(slowTolerance))秒，切换源")
-                        reject("下载速度过慢，切换源")
-                        return
-                    }
-                } else {
-                    slowStartTime = nil
-                }
-            }
-
-            onProgress?(overallBytes, overallTotal, speed)
-        }
-
-        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-            if finished { return }
-            let tempDir = FileManager.default.temporaryDirectory
-            let copy = tempDir.appendingPathComponent(UUID().uuidString + ".ipa")
-            do {
-                try FileManager.default.copyItem(at: location, to: copy)
-                downloadedTempURL = copy
-            } catch {
-                print("[UpdateManager] 临时文件拷贝失败: \(error.localizedDescription)")
-            }
-        }
-
-        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-            if finished { return }
-            finished = true
-            if let error = error {
-                onComplete?(.failure(error))
-            } else if let url = downloadedTempURL {
-                let elapsed = Date().timeIntervalSince(startTime)
-                print("[UpdateManager] 下载完成 耗时: \(String(format: "%.1f", elapsed))s")
-                onComplete?(.success(url))
-            } else {
-                onComplete?(.failure(NSError(domain: "UpdateManager", code: -1,
-                    userInfo: [NSLocalizedDescriptionKey: "未收到下载文件"])))
-            }
-        }
-    }
-
-    /// 下载单个源到 `.part` 临时文件（支持断点续传）
+    /// 真流式下载单个源：边收字节边写 `.part` 文件（期间失败/切源时已落盘字节保留，供下一源 Range 续传）
     /// - Returns: 本次新写入的字节数
-    private func downloadFile(from url: URL, to destination: URL, resumeeOffset: Int64) async throws -> Int64 {
-        let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 20      // 连接/响应超时 20s
-        config.timeoutIntervalForResource = 3600   // 去掉 120s 硬顶：慢速但一直有进展者允许下完
-
-        let delegate = DownloadDelegate()
-        delegate.resumeOffset = resumeeOffset
-        delegate.startTime = Date()
-        delegate.onStatus = { [weak self] code in
-            Task { @MainActor in
-                self?.lastStatusCode = code
-            }
-        }
-        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
-        delegate.session = session
-        defer { session.finishTasksAndInvalidate() }
-
-        delegate.onProgress = { [weak self] overallBytes, overallTotal, speed in
-            Task { @MainActor in
-                guard let self = self else { return }
-                if overallTotal > 0 {
-                    self.downloadProgress = min(1.0, Double(overallBytes) / Double(overallTotal))
-                    self.downloadSizeText = "\(self.formatMB(overallBytes)) / \(self.formatMB(overallTotal)) MB"
-                } else {
-                    self.downloadSizeText = "已下载 \(self.formatMB(overallBytes)) MB"
-                }
-                if speed > 0 {
-                    self.downloadSpeedText = self.formatSpeed(speed)
-                }
-            }
-        }
-
+    private func streamDownload(from url: URL, to destination: URL, resumeeOffset: Int64) async throws -> Int64 {
         var request = URLRequest(url: url)
         request.timeoutInterval = 20
         request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
@@ -435,42 +279,133 @@ class UpdateManager: ObservableObject {
             print("[UpdateManager] 断点续传: 从 \(resumeeOffset) 字节开始 (已下载 \(String(format: "%.1f", Double(resumeeOffset)/1048576))MB)")
         }
 
-        let task = session.downloadTask(with: request)
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
 
-        let tempURL: URL = try await withTaskCancellationHandler(
-            operation: {
-                try await withCheckedThrowingContinuation { continuation in
-                    delegate.onComplete = { result in
-                        continuation.resume(with: result)
-                    }
-                    task.resume()
-                }
-            },
-            onCancel: {
-                task.cancel()
+        let httpResp = response as? HTTPURLResponse
+        let status = httpResp?.statusCode ?? 200
+        lastStatusCode = status
+        if status != 200 && status != 206 {
+            throw NSError(domain: "UpdateManager", code: -403,
+                userInfo: [NSLocalizedDescriptionKey: "HTTP \(status)"])
+        }
+        if let hd = httpResp?.allHeaderFields {
+            let ctA = hd["Content-Type"] as? String
+            let ctB = hd["content-type"] as? String
+            let ct = (ctA ?? ctB ?? "").lowercased()
+            if ct.contains("text/html") {
+                throw NSError(domain: "UpdateManager", code: -404,
+                    userInfo: [NSLocalizedDescriptionKey: "返回网页内容，切换源"])
             }
-        )
+        }
 
-        let newData = try Data(contentsOf: tempURL)
-        let newBytes = Int64(newData.count)
-        if newBytes == 0 {
-            throw NSError(domain: "UpdateManager", code: -1,
-                userInfo: [NSLocalizedDescriptionKey: "下载内容为空"])
+        let expectedContentLength = Int64(response.expectedContentLength)
+        var totalFileSize: Int64 = 0
+        if let hd = httpResp?.allHeaderFields {
+            let crA = hd["Content-Range"] as? String
+            let crB = hd["content-range"] as? String
+            if let cr = crA ?? crB,
+               let totalStr = cr.components(separatedBy: "/").last?.trimmingCharacters(in: .whitespaces),
+               let total = Int64(totalStr) {
+                totalFileSize = total
+            }
+        }
+        if totalFileSize == 0 {
+            totalFileSize = status == 206 ? resumeeOffset + expectedContentLength : expectedContentLength
         }
 
         // 只有服务端确实回 206 时才追加到已有 .part；回 200 全量则清空重写（防拼包损坏）
-        let appendMode = resumeeOffset > 0 && delegate.statusCode == 206
-        if appendMode {
-            let fileHandle = try FileHandle(forWritingTo: destination)
-            defer { try? fileHandle.close() }
-            try fileHandle.seekToEnd()
-            try fileHandle.write(contentsOf: newData)
-        } else {
+        let appendMode = resumeeOffset > 0 && status == 206
+        if !appendMode {
             try? FileManager.default.removeItem(at: destination)
-            try newData.write(to: destination)
+            FileManager.default.createFile(atPath: destination.path, contents: nil)
+        } else if !FileManager.default.fileExists(atPath: destination.path) {
+            FileManager.default.createFile(atPath: destination.path, contents: nil)
         }
-        return newBytes
+
+        let fileHandle = try FileHandle(forWritingTo: destination)
+        if appendMode {
+            try fileHandle.seekToEnd()
+        }
+
+        var buffer = Data()
+        let bufferSize = 64 * 1024
+        let startedWith: Int64 = appendMode ? resumeeOffset : 0
+        var received: Int64 = startedWith
+        var lastReportAt = Date()
+        var lastSpeedAt = Date()
+        var lastSpeedBytes: Int64 = startedWith
+        var slowStart: Date? = nil
+
+        do {
+            for try await byte in bytes {
+                if Task.isCancelled {
+                    throw NSError(domain: "UpdateManager", code: -499,
+                        userInfo: [NSLocalizedDescriptionKey: "下载已取消"])
+                }
+                buffer.append(byte)
+                received += 1
+
+                if buffer.count >= bufferSize {
+                    fileHandle.write(buffer)
+                    buffer.removeAll(keepingCapacity: true)
+                }
+
+                let now = Date()
+                if now.timeIntervalSince(lastReportAt) >= 0.25 {
+                    lastReportAt = now
+                    let overallTotal = totalFileSize
+                    downloadProgress = overallTotal > 0 ? min(1.0, Double(received) / Double(overallTotal)) : 0
+                    if overallTotal > 0 {
+                        downloadSizeText = "\(formatMB(received)) / \(formatMB(overallTotal)) MB"
+                    } else {
+                        downloadSizeText = "已下载 \(formatMB(received)) MB"
+                    }
+                }
+
+                if now.timeIntervalSince(lastSpeedAt) >= 1.0 {
+                    let sec = now.timeIntervalSince(lastSpeedAt)
+                    let speed = Double(received - lastSpeedBytes) / (sec > 0 ? sec : 1.0)
+                    lastSpeedAt = now
+                    lastSpeedBytes = received
+                    if speed > 0 {
+                        downloadSpeedText = formatSpeed(speed)
+                    }
+                    if speed < 10240 && received > startedWith {
+                        if slowStart == nil {
+                            slowStart = now
+                        } else if now.timeIntervalSince(slowStart!) >= 12 {
+                            print("[UpdateManager] 速度过慢(\(String(format: "%.0f", speed / 1024))KB/s)持续 12 秒，切换源（已落盘保留）")
+                            throw NSError(domain: "UpdateManager", code: -409,
+                                userInfo: [NSLocalizedDescriptionKey: "下载速度过慢，切换源"])
+                        }
+                    } else {
+                        slowStart = nil
+                    }
+                }
+            }
+
+            if !buffer.isEmpty {
+                fileHandle.write(buffer)
+                buffer.removeAll(keepingCapacity: true)
+            }
+            try? fileHandle.close()
+        } catch {
+            // 异常/取消：把缓冲区里已收到的字节也落盘（续传不丢已下部分）
+            if !buffer.isEmpty {
+                fileHandle.write(buffer)
+                buffer.removeAll(keepingCapacity: true)
+            }
+            try? fileHandle.close()
+            throw error
+        }
+
+        if received <= startedWith {
+            throw NSError(domain: "UpdateManager", code: -405,
+                userInfo: [NSLocalizedDescriptionKey: "未收到任何数据"])
+        }
+        return received - startedWith
     }
+
 
     /// 读取已存在文件大小（0 = 不存在）
     private func fileSize(atPath: String) -> Int64 {
@@ -552,7 +487,7 @@ class UpdateManager: ObservableObject {
             idx += 1
 
             do {
-                let newBytes = try await downloadFile(from: downloadURL, to: destinationURL, resumeeOffset: resumeOffset)
+                let newBytes = try await streamDownload(from: downloadURL, to: destinationURL, resumeeOffset: resumeOffset)
                 print("[UpdateManager] 本次写入: +\(String(format: "%.1f", Double(newBytes)/1048576))MB")
 
                 // SHA-256 校验（GitHub `digest`，形如 sha256:<hex>）
