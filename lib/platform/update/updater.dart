@@ -161,7 +161,6 @@ class Updater extends ChangeNotifier {
   DateTime? _lastCheckAt;
   int _downloadToken = 0;
   bool _disposed = false;
-  DateTime _lastUiEmitAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   // ─────────────── 只读状态 ───────────────
 
@@ -288,7 +287,7 @@ class Updater extends ChangeNotifier {
 
   /// 拉取 GitHub Releases 最新一条：直连优先，失败/超时/非 200 回退加速代理拉 API JSON。
   Future<UpdateManifest?> _fetchManifest() async {
-    const String apiPath = '/repos/$repoOwner/$repoName/releases?per_page=1';
+    final String apiPath = '/repos/$repoOwner/$repoName/releases?per_page=1';
     final List<Uri> uris = <Uri>[
       Uri.parse('https://api.github.com$apiPath'),
       Uri.parse('https://gh-proxy.com/https://api.github.com$apiPath'),
@@ -323,7 +322,7 @@ class Updater extends ChangeNotifier {
   Future<void> download() async {
     final UpdateAsset? asset = _asset;
     final String url = asset?.url ?? '';
-    if (url.isEmpty) {
+    if (asset == null || url.isEmpty) {
       _downloadError = '下载链接无效';
       _emit();
       return;
@@ -422,7 +421,7 @@ class Updater extends ChangeNotifier {
       for (final FileSystemEntity f in dir.listSync()) {
         if (f is! File) continue;
         final String name = p.basename(f.path);
-        if (!name.startsWith('$baseName') || !name.endsWith('.part')) continue;
+        if (!name.startsWith(baseName) || !name.endsWith('.part')) continue;
         if (f.path == keepPartPath) continue;
         try {
           f.deleteSync();
