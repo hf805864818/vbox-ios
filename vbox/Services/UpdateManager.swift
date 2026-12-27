@@ -742,10 +742,10 @@ class UpdateManager: ObservableObject {
                 isDownloading = false
                 print("[UpdateManager] IPA 下载完成: \(finalURL.path)")
                 return
-            } catch is UpdateSwitchSourceError {
+            } catch let switchErr as UpdateSwitchSourceError {
                 // 下载中探测到更快的源：挑战者排到队首，原源留队尾兜底（可能只是暂时拥塞）
                 if Task.isCancelled { break }
-                guard let betterURL = (error as? UpdateSwitchSourceError)?.url else { continue }
+                let betterURL = switchErr.url
                 recordFailure(downloadURL)
                 saveUpdateSourceStats()
                 switchedBefore = true
