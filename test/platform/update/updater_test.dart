@@ -98,6 +98,12 @@ void main() {
     UpdateDirectoryProvider? directoryProvider,
     bool? enableProbe,
     Duration? streamIdleTimeout,
+    double? minSpeedBps,
+    Duration? slowTolerance,
+    Duration? minSwitchHold,
+    Duration? speedSampleInterval,
+    double? challengerAdvantage,
+    int? epochBytes,
   }) {
     return Updater(
       client: client,
@@ -108,6 +114,12 @@ void main() {
       directoryProvider: directoryProvider ?? () async => tempDir,
       enableProbe: enableProbe ?? false,
       streamIdleTimeout: streamIdleTimeout ?? const Duration(seconds: 2),
+      minSpeedBps: minSpeedBps,
+      slowTolerance: slowTolerance,
+      minSwitchHold: minSwitchHold,
+      speedSampleInterval: speedSampleInterval,
+      challengerAdvantage: challengerAdvantage,
+      epochBytes: epochBytes,
     );
   }
 
@@ -475,6 +487,194 @@ void main() {
       expect(u.downloadSourceLabel.isNotEmpty, isTrue);
     });
 
+  group('方案 A：下载中探测挑战者 + 滞回切换 + 源口碑持久化', () {
+    test('源口碑：上次更快的 gh-proxy.org 冷启动排最前', () async {
+      final List<int> bytes = utf8.encode('stats-order-bytes');
+      final Directory dir = await Directory.systemTemp.createTemp('vbox_stats');
+      addTearDown(() => dir.delete(recursive: true));
+      File('${dir.path}/${Updater.sourceStatsFileName}').writeAsStringSync(
+        jsonEncode(<String, Object?>{
+          'https://gh-proxy.org': <String, Object?>{
+            'bps': 800000.0,
+            'updated_at': 1,
+            'cooldown_until': 0,
+            'fails': 0,
+          },
+        }),
+      );
+      final List<String> order = <String>[];
+      final http.Client client = MockClient((http.Request req) async {
+        if (req.url.host == 'api.github.com') {
+          return _json(_releaseJson(
+            tag: 'v3.9999.0',
+            digest: sha256.convert(bytes).toString(),
+          ));
+        }
+        order.add(req.url.host);
+        return http.Response.bytes(bytes, 200);
+      });
+      final Updater u = build(client: client, directoryProvider: () async => dir);
+      await u.check(force: true);
+      await u.download();
+      expect(order.first, 'gh-proxy.org', reason: '源口碑 bps 高的代理排在默认顺序之前');
+      expect(u.hasDownloaded, isTrue);
+      expect(File(u.downloadedPath!).readAsBytesSync(), bytes);
+    });
+
+    test('下载中挑战者更快 → 断点切换（.part 续传）并完成', () async {
+      final List<int> all = List<int>.generate(4000, (int i) => i % 251);
+      final String digest = sha256.convert(all).toString();
+      final List<String> mainHosts = <String>[];
+      final List<String> resumeRanges = <String>[];
+      final int probeWindow = Updater.probeWindowBytes;
+
+      Stream<List<int>> slowCom() async* {
+        int sent = 0;
+        while (sent < all.length) {
+          final int n = sent == 0 ? 200 : 100;
+          final int take = (sent + n > all.length) ? all.length - sent : n;
+          yield all.sublist(sent, sent + take);
+          sent += take;
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+        }
+      }
+
+      final http.Client client = _PlanAClient((http.BaseRequest req) {
+        final String host = req.url.host;
+        if (host == 'api.github.com') {
+          final List<int> j = utf8.encode(_releaseJson(tag: 'v3.9999.0', digest: digest));
+          return Future<http.StreamedResponse>.value(http.StreamedResponse(
+            Stream<List<int>>.value(j), 200,
+            contentLength: j.length,
+            headers: <String, String>{'content-type': 'application/json'},
+          ));
+        }
+        final String range = req.headers['range'] ?? '';
+        final RegExpMatch? m = RegExp(r'bytes=(\d+)-(\d*)').firstMatch(range);
+        final int start = m == null ? 0 : int.parse(m.group(1)!);
+        final int? end = (m == null || m.group(2)!.isEmpty) ? null : int.parse(m.group(2)!);
+        final bool isProbe = end != null;
+        if (isProbe) {
+          if (host == 'gh-proxy.org') {
+            // 探测响应：206 + 快速吐满 256KB（远快于当前的慢源）
+            final List<int> probeBytes = List<int>.filled(probeWindow, 7);
+            return Future<http.StreamedResponse>.value(http.StreamedResponse(
+              Stream<List<int>>.value(probeBytes), 206,
+              contentLength: probeBytes.length,
+              headers: <String, String>{
+                'content-type': 'application/octet-stream',
+                'content-range': 'bytes ${start}-${start + probeWindow - 1}/${all.length}',
+              },
+            ));
+          }
+          return Future<http.StreamedResponse>.value(
+            http.StreamedResponse(Stream<List<int>>.value(<int>[1, 2, 3]), 200),
+          );
+        }
+        mainHosts.add(host);
+        if (host == 'gh-proxy.com') {
+          return Future<http.StreamedResponse>.value(http.StreamedResponse(
+            slowCom(), 200,
+            contentLength: all.length,
+          ));
+        }
+        if (host == 'gh-proxy.org') {
+          resumeRanges.add(range);
+          final List<int> tail = all.sublist(start);
+          return Future<http.StreamedResponse>.value(http.StreamedResponse(
+            Stream<List<int>>.value(tail), 206,
+            contentLength: tail.length,
+            headers: <String, String>{
+              'content-type': 'application/octet-stream',
+              'content-range': 'bytes $start-${all.length - 1}/${all.length}',
+            },
+          ));
+        }
+        return Future<http.StreamedResponse>.value(
+          http.StreamedResponse(Stream<List<int>>.value(<int>[9, 9, 9]), 200),
+        );
+      });
+
+      final Updater u = build(
+        client: client,
+        minSpeedBps: 50000,
+        slowTolerance: const Duration(milliseconds: 250),
+        minSwitchHold: const Duration(milliseconds: 250),
+        speedSampleInterval: const Duration(milliseconds: 50),
+      );
+      await u.check(force: true);
+      await u.download();
+
+      expect(mainHosts, <String>['gh-proxy.com', 'gh-proxy.org'],
+          reason: 'gh-proxy.com 慢速被挑战者 gh-proxy.org 取代');
+      expect(resumeRanges.single, startsWith('bytes='));
+      final String startStr = resumeRanges.single.split('-').first.replaceAll('bytes=', '');
+      expect(int.parse(startStr), greaterThan(0), reason: '切换走 .part 断点续传，非从 0 重下');
+      expect(resumeRanges.single.contains('-'), isTrue);
+      expect(File(u.downloadedPath!).readAsBytesSync(), all);
+      expect(u.downloadError, isNull);
+    });
+
+    test('挑战者忽略 Range（回 200）→ 滞回不切换，原源下完', () async {
+      final List<int> all = List<int>.generate(3000, (int i) => (i * 7) % 253);
+      final String digest = sha256.convert(all).toString();
+      final List<String> mainHosts = <String>[];
+
+      Stream<List<int>> mediumCom() async* {
+        int sent = 0;
+        while (sent < all.length) {
+          final int n = sent == 0 ? 200 : 100;
+          final int take = (sent + n > all.length) ? all.length - sent : n;
+          yield all.sublist(sent, sent + take);
+          sent += take;
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+      }
+
+      final http.Client client = _PlanAClient((http.BaseRequest req) {
+        final String host = req.url.host;
+        if (host == 'api.github.com') {
+          final List<int> j = utf8.encode(_releaseJson(tag: 'v3.9999.0', digest: digest));
+          return Future<http.StreamedResponse>.value(http.StreamedResponse(
+            Stream<List<int>>.value(j), 200,
+            contentLength: j.length,
+            headers: <String, String>{'content-type': 'application/json'},
+          ));
+        }
+        final String range = req.headers['range'] ?? '';
+        final RegExpMatch? rm = RegExp(r'bytes=(\d+)-(\d+)').firstMatch(range);
+        final bool isProbe = rm != null &&
+            (int.parse(rm.group(2)!) - int.parse(rm.group(1)!)) ==
+                Updater.probeWindowBytes - 1;
+        if (isProbe) {
+          // 挑战者对 Range 回 200（忽略 Range）→ 必须判不可用，不得触发切换
+          return Future<http.StreamedResponse>.value(
+            http.StreamedResponse(Stream<List<int>>.value(<int>[1, 2, 3, 4]), 200),
+          );
+        }
+        mainHosts.add(host);
+        return Future<http.StreamedResponse>.value(http.StreamedResponse(
+          mediumCom(), 200,
+          contentLength: all.length,
+        ));
+      });
+
+      final Updater u = build(
+        client: client,
+        minSpeedBps: 50000,
+        slowTolerance: const Duration(milliseconds: 200),
+        minSwitchHold: const Duration(milliseconds: 200),
+        speedSampleInterval: const Duration(milliseconds: 50),
+      );
+      await u.check(force: true);
+      await u.download();
+
+      expect(mainHosts, <String>['gh-proxy.com'], reason: '挑战者回 200 不算有效候选，不切换');
+      expect(u.hasDownloaded, isTrue);
+      expect(File(u.downloadedPath!).readAsBytesSync(), all);
+    });
+  });
+
   group('install：分平台安装分派', () {
     Future<Updater> downloaded(_FakeBridge bridge) async {
       final List<int> bytes = utf8.encode('apk-for-install');
@@ -543,4 +743,14 @@ class _StreamFakeClient extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async =>
       _handler(request);
+}
+
+/// 方案 A 单测用：支持按 host/Range 分流返回 StreamedResponse 的假 Client。
+class _PlanAClient extends http.BaseClient {
+  _PlanAClient(this._handler);
+
+  final Future<http.StreamedResponse> Function(http.BaseRequest) _handler;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) => _handler(request);
 }

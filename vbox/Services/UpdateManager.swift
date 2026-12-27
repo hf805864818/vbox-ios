@@ -5,17 +5,22 @@ import CryptoKit
 
 /// 自动更新管理器 — 检查GitHub Releases版本更新，支持APP内下载安装
 ///
-/// 2026-12 下载链优化版（P0，URLSession.shared.bytes(for:) 逐字节流式落盘 → 真断点续传）：
-/// 1. 候选池换成实测可用的 gh-proxy.com / gh-proxy.org / ghproxy.net（慢备胎）+ 直连 GitHub，
-///    剔除解析失败的 ghfast.top；成功后记住本次会话最快源（下次优先）。
-/// 2. 版本检查 API 直连失败自动回退加速代理拉 JSON。
-/// 3. 改用 `.part` 临时文件（文件名带版本号）：切源/失败后已落盘字节保留，下个源带
+/// 2026-12 下载链优化（方案 A 自适应选源）：
+/// 1. 下载中 1s 滑动窗口测速；速度跌破底线(30KB/s)持续 4s，或每下满 6MB「段边界」时，
+///    后台并发探测其它候选源（256KB Range，只认 206 且非 HTML 安装包）；
+/// 2. 挑战者须比当前源快 ≥1.3 倍（或当前源低于底线时更快）才切；距上次切换 ≥6s 才允许再切；
+///    切换走 `.part` + `Range: bytes=<offset>-` 断点续传，进度不回退；挑战者回 200/失败则该轮不动；
+/// 3. 源口碑（EWMA 吞吐 / 冷却 / 失败次数）落盘 `source_stats.json`（临时目录），冷启动按口碑排序，
+///    不再每次从 gh-proxy.com 开头；429/403 冷却 10 分钟；
+/// 4. 新增 8s 零字节看门狗（治代理回响应头后挂死）；响应提前结束判失败并切源续传；
+/// 5. 原有 2026-12 优化说明（仍生效）：
+/// 5.1 改用 `.part` 临时文件（文件名带版本号）：切源/失败后已落盘字节保留，下个源带
 ///    Range `bytes=<.part大小>-` 续传——服务端回 206 才追加；回 200 清空重写（防拼包损坏）。
-/// 4. 严格校验响应：非 200/206、Content-Type 为 text/html 直接判失败切下一源
+/// 5.2 严格校验响应：非 200/206、Content-Type 为 text/html 直接判失败切下一源
 ///    （不再把 429 文本/HTML 网页当 IPA 显示“下载完成”）。
-/// 5. 去掉 120s 总时长硬顶（改 3600s），慢速阈值 10KB/s 持续 12s 切源（带真续传）。
-/// 6. 下完用 CryptoKit SHA256 对比 GitHub `digest`，坏包删掉换源重下。
-/// 7. 进度弹窗可展示实时速度、已下载/总 MB 与当前下载源名。
+/// 5.3 去掉 120s 总时长硬顶（改 3600s）；旧 10KB/s 12s 的慢速切源阈值已被方案 A 取代（见上）。
+/// 5.4 下完用 CryptoKit SHA256 对比 GitHub `digest`，坏包删掉换源重下。
+/// 5.5 进度弹窗可展示实时速度、已下载/总 MB 与当前下载源名。
 @MainActor
 class UpdateManager: ObservableObject {
 
@@ -240,18 +245,25 @@ class UpdateManager: ObservableObject {
     private func buildCandidateURLs(githubURLString: String) -> [(label: String, url: URL)] {
         var urls: [(label: String, url: URL)] = []
 
-        var hosts = Self.proxyHosts
-        if let pref = Self.sessionPreferredHost {
-            var ordered: [(name: String, host: String)] = []
-            for h in hosts where h.host == pref {
-                ordered.append(h)
-            }
-            for h in hosts where h.host != pref {
-                ordered.append(h)
-            }
-            if !ordered.isEmpty {
-                hosts = ordered
-            }
+        let now = Date()
+        // 先剔除冷却中的代理；全部在冷却时退回完整池
+        var hosts = Self.proxyHosts.filter { h in
+            let u = cooldownUntil[h.host]
+            return u == nil || u! <= now
+        }
+        if hosts.isEmpty { hosts = Self.proxyHosts }
+
+        // 按源口碑 EWMA 吞吐降序（同分保持默认池顺序；会话记忆源加权 15%；未测过的源 bps=0 排后面）
+        let pref = Self.sessionPreferredHost
+        let baseIndex: [String: Int] = Dictionary(uniqueKeysWithValues: hosts.enumerated().map { ($1.host, $0) })
+        func scoreOf(_ host: String) -> Double {
+            let bps = sourceStats[host]?.bps ?? 0
+            return host == pref ? bps * 1.15 : bps
+        }
+        hosts.sort { a, b in
+            let sa = scoreOf(a.host), sb = scoreOf(b.host)
+            if sa != sb { return sa > sb }
+            return (baseIndex[a.host] ?? 0) < (baseIndex[b.host] ?? 0)
         }
 
         for (name, host) in hosts {
@@ -268,9 +280,156 @@ class UpdateManager: ObservableObject {
 
     // MARK: - 流式下载（URLSession.shared.bytes(for:) 逐字节落盘 .part → 真断点续传）
 
-    /// 真流式下载单个源：边收字节边写 `.part` 文件（期间失败/切源时已落盘字节保留，供下一源 Range 续传）
+    // MARK: - 方案 A：自适应选源（下载中挑战者探测 + 滞回切换 + 跨启动源口碑）
+
+    /// 阈值常量。
+    static let minSpeedFloor: Double = 30_720         // 30 KB/s 绝对底线
+    static let slowTolerance: TimeInterval = 4        // 慢速持续 4s 触发探测
+    static let minSwitchHold: TimeInterval = 6        // 切换后至少保持 6s 才允许再切
+    static let challengerAdvantage: Double = 1.3      // 挑战者须快 ≥1.3 倍才切
+    static let epochBytes: Int64 = 6 * 1024 * 1024    // 段边界：每 6MB 重新评估一次
+    static let probeWindowBytes: Int64 = 256 * 1024   // 挑战者探测窗口
+    static let probeTimeout: TimeInterval = 3.0       // 单次探测超时
+    static let idleWatchdog: TimeInterval = 8.0       // 零字节看门狗
+    static let rateLimitCooldownSeconds: TimeInterval = 600
+    static let sourceStatsFileName = "source_stats.json"
+
+    /// 源口碑（key = 代理 host 前缀或 "direct"；内存 + 落盘）。
+    private var sourceStats: [String: UpdateSourceStat] = [:]
+    /// 429/403 冷却表（key 同上）。
+    private var cooldownUntil: [String: Date] = [:]
+
+    private func statKey(for url: URL) -> String {
+        let hp = hostPrefix(of: url)
+        return hp.isEmpty ? "direct" : hp
+    }
+
+    private var sourceStatsURL: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent(Self.sourceStatsFileName)
+    }
+
+    /// 读取源口碑（best-effort）并恢复未过期的冷却。
+    private func loadUpdateSourceStats() {
+        guard let data = try? Data(contentsOf: sourceStatsURL),
+              let decoded = try? JSONDecoder().decode([String: UpdateSourceStat].self, from: data) else { return }
+        sourceStats = decoded
+        let nowMs = Date().timeIntervalSince1970 * 1000.0
+        for (k, v) in decoded where v.cooldownUntil > nowMs {
+            cooldownUntil[k] = Date(timeIntervalSince1970: v.cooldownUntil / 1000.0)
+        }
+    }
+
+    /// 写入源口碑（best-effort）。
+    private func saveUpdateSourceStats() {
+        if let data = try? JSONEncoder().encode(sourceStats) {
+            try? data.write(to: sourceStatsURL, options: .atomic)
+        }
+    }
+
+    private func recordSuccess(_ url: URL, bps: Double) {
+        guard bps > 0 else { return }
+        let key = statKey(for: url)
+        var st = sourceStats[key] ?? UpdateSourceStat()
+        st.bps = st.bps <= 0 ? bps : st.bps * 0.6 + bps * 0.4
+        st.updatedAt = Date().timeIntervalSince1970 * 1000.0
+        st.cooldownUntil = 0
+        st.fails = 0
+        sourceStats[key] = st
+    }
+
+    private func recordFailure(_ url: URL) {
+        let key = statKey(for: url)
+        var st = sourceStats[key] ?? UpdateSourceStat()
+        st.fails += 1
+        st.updatedAt = Date().timeIntervalSince1970 * 1000.0
+        sourceStats[key] = st
+    }
+
+    private func markCooldown(_ url: URL) {
+        let key = statKey(for: url)
+        let until = Date().addingTimeInterval(Self.rateLimitCooldownSeconds)
+        cooldownUntil[key] = until
+        var st = sourceStats[key] ?? UpdateSourceStat()
+        st.cooldownUntil = until.timeIntervalSince1970 * 1000.0
+        sourceStats[key] = st
+        print("[UpdateManager] 源触发限流（429/403），冷却 10 分钟：\(key)")
+    }
+
+    /// 对其它候选源发 256KB Range 探测（只认 206 且非 HTML），按 ≤0.9s 窗口估算吞吐（nil = 不可用）。
+    private nonisolated static func probeChallengerSpeed(url: URL, offset: Int64) async -> Double? {
+        let windowBytes: Int64 = 256 * 1024
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 3.0
+        request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("bytes=\(offset)-\(offset + windowBytes - 1)", forHTTPHeaderField: "Range")
+        let start = Date()
+        do {
+            let (bytes, response) = try await URLSession.shared.bytes(for: request)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 206 else {
+                bytes.task.cancel()
+                return nil
+            }
+            if let ct = http.value(forHTTPHeaderField: "Content-Type")?.lowercased(), ct.contains("text/html") {
+                bytes.task.cancel()
+                return nil
+            }
+            var got: Int64 = 0
+            let deadline = Date().addingTimeInterval(0.9)
+            for try await byte in bytes {
+                got += 1
+                if got >= windowBytes || Date() >= deadline { break }
+            }
+            bytes.task.cancel()
+            guard got > 0 else { return nil }
+            let secs = max(Date().timeIntervalSince(start), 0.001)
+            return Double(got) / secs
+        } catch {
+            return nil
+        }
+    }
+
+    /// 在当前偏移并发探测其它候选源；滞回：挑战者须快 ≥1.3 倍（或当前源低于底线时更快）才返回。
+    private func pickChallenger(challengers: [(label: String, url: URL)], offset: Int64, currentBps: Double) async -> (label: String, url: URL)? {
+        let now = Date()
+        let targets = challengers.filter { c in
+            if let u = cooldownUntil[statKey(for: c.url)], u > now { return false }
+            return true
+        }
+        if targets.isEmpty { return nil }
+        let results = await withTaskGroup(of: (Int, Double?).self) { group -> [(Int, Double)] in
+            for (i, c) in targets.enumerated() {
+                group.addTask {
+                    let bps = await UpdateManager.probeChallengerSpeed(url: c.url, offset: offset)
+                    return (i, bps)
+                }
+            }
+            var out: [(Int, Double)] = []
+            for await (i, bps) in group {
+                if let b = bps { out.append((i, b)) }
+            }
+            return out
+        }
+        guard let best = results.max(by: { $0.1 < $1.1 }) else { return nil }
+        let bestBps = best.1
+        guard bestBps > 0 else { return nil }
+        let clearlyFaster = currentBps <= 0 || bestBps >= currentBps * Self.challengerAdvantage
+        let belowFloor = currentBps < Self.minSpeedFloor && bestBps > currentBps
+        guard clearlyFaster || belowFloor else { return nil }
+        print("[UpdateManager] 挑战者 \(targets[best.0].label) 更快：\(Int(bestBps / 1024))KB/s vs 当前 \(Int(currentBps / 1024))KB/s")
+        return targets[best.0]
+    }
+
+
+    /// 真流式下载单个源：边收字节边写 `.part` 文件（期间失败/切源时已落盘字节保留，供下一源 Range 续传）。
+    /// 方案 A：1s 滑动窗口测速；慢速持续 4s 或每下满 6MB 段边界时探测挑战者，满足滞回即抛
+    /// `UpdateSwitchSourceError`；8s 零字节看门狗；响应提前结束判失败。
     /// - Returns: 本次新写入的字节数
-    private func streamDownload(from url: URL, to destination: URL, resumeeOffset: Int64) async throws -> Int64 {
+    private func streamDownload(
+        from url: URL,
+        to destination: URL,
+        resumeeOffset: Int64,
+        challengers: [(label: String, url: URL)] = []
+    ) async throws -> Int64 {
         var request = URLRequest(url: url)
         request.timeoutInterval = 20
         request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
@@ -284,6 +443,11 @@ class UpdateManager: ObservableObject {
         let httpResp = response as? HTTPURLResponse
         let status = httpResp?.statusCode ?? 200
         lastStatusCode = status
+        if status == 429 || status == 403 {
+            markCooldown(url)
+            throw NSError(domain: "UpdateManager", code: -403,
+                userInfo: [NSLocalizedDescriptionKey: "HTTP \(status)"])
+        }
         if status != 200 && status != 206 {
             throw NSError(domain: "UpdateManager", code: -403,
                 userInfo: [NSLocalizedDescriptionKey: "HTTP \(status)"])
@@ -335,6 +499,25 @@ class UpdateManager: ObservableObject {
         var lastSpeedAt = Date()
         var lastSpeedBytes: Int64 = startedWith
         var slowStart: Date? = nil
+        var lastProbeAt: Date? = nil
+        let attemptStart = Date()
+        var lastEpochAt: Int64 = startedWith
+        var ewmaBps: Double = 0
+
+        // 零字节看门狗：每 0.5s 检查最近一次收到字节的时间，超 8s 无新字节就取消底层数据任务。
+        let idle = UpdateIdleBox()
+        idle.task = bytes.task
+        let watchdog = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                if idle.finished { return }
+                if Date().timeIntervalSince(idle.lastByteAt) >= Self.idleWatchdog {
+                    idle.timedOut = true
+                    idle.task?.cancel()
+                    return
+                }
+            }
+        }
 
         do {
             for try await byte in bytes {
@@ -353,6 +536,7 @@ class UpdateManager: ObservableObject {
                 let now = Date()
                 if now.timeIntervalSince(lastReportAt) >= 0.25 {
                     lastReportAt = now
+                    idle.lastByteAt = now
                     let overallTotal = totalFileSize
                     downloadProgress = overallTotal > 0 ? min(1.0, Double(received) / Double(overallTotal)) : 0
                     if overallTotal > 0 {
@@ -370,18 +554,34 @@ class UpdateManager: ObservableObject {
                     if speed > 0 {
                         downloadSpeedText = formatSpeed(speed)
                     }
-                    if speed < 10240 && received > startedWith {
-                        if slowStart == nil {
-                            slowStart = now
-                        } else if now.timeIntervalSince(slowStart!) >= 12 {
-                            print("[UpdateManager] 速度过慢(\(String(format: "%.0f", speed / 1024))KB/s)持续 12 秒，切换源（已落盘保留）")
-                            throw NSError(domain: "UpdateManager", code: -409,
-                                userInfo: [NSLocalizedDescriptionKey: "下载速度过慢，切换源"])
-                        }
+                    ewmaBps = ewmaBps <= 0 ? speed : ewmaBps * 0.7 + speed * 0.3
+                    if speed < Self.minSpeedFloor {
+                        if slowStart == nil { slowStart = now }
                     } else {
                         slowStart = nil
                     }
+                    // 方案 A：慢速持续 4s 或每下满 6MB 段边界 → 探测其它候选源，满足滞回即切
+                    let tooSlow = slowStart != nil && now.timeIntervalSince(slowStart!) >= Self.slowTolerance
+                    let epochDone = (received - lastEpochAt) >= Self.epochBytes
+                    let holdOk = now.timeIntervalSince(attemptStart) >= Self.minSwitchHold
+                    let probeOk = lastProbeAt == nil || now.timeIntervalSince(lastProbeAt!) >= Self.probeTimeout + 2.0
+                    if !challengers.isEmpty && (tooSlow || epochDone) && holdOk && probeOk {
+                        lastProbeAt = now
+                        lastEpochAt = received
+                        if let better = await pickChallenger(challengers: challengers, offset: received, currentBps: ewmaBps) {
+                            downloadStatusHint = "已切换加速源（断点续传）…"
+                            throw UpdateSwitchSourceError(url: better.url)
+                        }
+                    }
                 }
+            }
+
+            idle.finished = true
+            watchdog.cancel()
+
+            if totalFileSize > 0 && received < totalFileSize {
+                throw NSError(domain: "UpdateManager", code: -406,
+                    userInfo: [NSLocalizedDescriptionKey: "响应提前结束（\(received)/\(totalFileSize)），切换源续传"])
             }
 
             if !buffer.isEmpty {
@@ -390,12 +590,18 @@ class UpdateManager: ObservableObject {
             }
             try? fileHandle.close()
         } catch {
+            idle.finished = true
+            watchdog.cancel()
             // 异常/取消：把缓冲区里已收到的字节也落盘（续传不丢已下部分）
             if !buffer.isEmpty {
                 fileHandle.write(buffer)
                 buffer.removeAll(keepingCapacity: true)
             }
             try? fileHandle.close()
+            if idle.timedOut {
+                throw NSError(domain: "UpdateManager", code: -408,
+                    userInfo: [NSLocalizedDescriptionKey: "无数据超时（\(Int(Self.idleWatchdog))s），切换源"])
+            }
             throw error
         }
 
@@ -450,7 +656,7 @@ class UpdateManager: ObservableObject {
         return ""
     }
 
-    /// 执行实际下载（加速代理池 + 直连兜底，`.part` 断点续传，SHA-256 校验）
+    /// 执行实际下载（方案 A：源口碑排序 + 下载中探测挑战者 + 滞回切换 + `.part` 断点续传 + SHA-256 校验）
     private func performDownload(from url: URL) async {
         isDownloading = true
         downloadProgress = 0
@@ -467,27 +673,37 @@ class UpdateManager: ObservableObject {
         let destinationURL = tempDir.appendingPathComponent("vbox_update_\(safeVer).ipa.part")
         let finalURL = tempDir.appendingPathComponent("vbox_update.ipa")
 
-        let candidates = buildCandidateURLs(githubURLString: url.absoluteString)
-        print("[UpdateManager] 下载候选 \(candidates.count) 个（可用代理池 + 直连兜底）")
+        // 读取跨启动源口碑（EWMA 吞吐 / 冷却），用于候选排序
+        loadUpdateSourceStats()
+        var remaining = buildCandidateURLs(githubURLString: url.absoluteString)
+        print("[UpdateManager] 下载候选 \(remaining.count) 个（源口碑排序 + 直连兜底）")
 
         var idx = 0
-        for candidate in candidates {
+        var switchedBefore = false
+        while !remaining.isEmpty {
             if Task.isCancelled { break }
+            let candidate = remaining.removeFirst()
             let label = candidate.label
             let downloadURL = candidate.url
             let host = hostPrefix(of: downloadURL)
 
             downloadSourceLabel = label
-            downloadStatusHint = idx == 0 ? "" : "已切换加速源（断点续传）…"
+            downloadStatusHint = switchedBefore ? "已切换加速源（断点续传）…" : ""
             lastStatusCode = 0
 
             let resumeOffset: Int64 = fileSize(atPath: destinationURL.path)
             let resumeLabel = resumeOffset > 0 ? " [续传: \(String(format: "%.1f", Double(resumeOffset)/1048576))MB]" : ""
             print("[UpdateManager] 下载尝试 #\(idx + 1): \(label) \(downloadURL.host ?? "")\(resumeLabel)")
             idx += 1
+            let attemptStart = Date()
 
             do {
-                let newBytes = try await streamDownload(from: downloadURL, to: destinationURL, resumeeOffset: resumeOffset)
+                let newBytes = try await streamDownload(
+                    from: downloadURL,
+                    to: destinationURL,
+                    resumeeOffset: resumeOffset,
+                    challengers: remaining
+                )
                 print("[UpdateManager] 本次写入: +\(String(format: "%.1f", Double(newBytes)/1048576))MB")
 
                 // SHA-256 校验（GitHub `digest`，形如 sha256:<hex>）
@@ -499,6 +715,7 @@ class UpdateManager: ObservableObject {
                     let actualHash = sha256Hex(fileURL: destinationURL)
                     if actualHash != expectedHash {
                         try? fm.removeItem(at: destinationURL)
+                        recordFailure(downloadURL)
                         throw NSError(domain: "UpdateManager", code: -402,
                             userInfo: [NSLocalizedDescriptionKey: "安装包校验失败（SHA-256 不符）"])
                     }
@@ -513,6 +730,10 @@ class UpdateManager: ObservableObject {
                 if !host.isEmpty {
                     Self.sessionPreferredHost = host
                 }
+                let secs = Date().timeIntervalSince(attemptStart)
+                let gained = max(newBytes, 1)
+                recordSuccess(downloadURL, bps: secs > 0 ? Double(gained) / secs : 0.0)
+                saveUpdateSourceStats()
 
                 downloadProgress = 1.0
                 downloadedIPAPath = finalURL
@@ -521,14 +742,38 @@ class UpdateManager: ObservableObject {
                 isDownloading = false
                 print("[UpdateManager] IPA 下载完成: \(finalURL.path)")
                 return
+            } catch is UpdateSwitchSourceError {
+                // 下载中探测到更快的源：挑战者排到队首，原源留队尾兜底（可能只是暂时拥塞）
+                if Task.isCancelled { break }
+                guard let betterURL = (error as? UpdateSwitchSourceError)?.url else { continue }
+                recordFailure(downloadURL)
+                saveUpdateSourceStats()
+                switchedBefore = true
+                print("[UpdateManager] 下载中探测到更快的源，断点切换：\(betterURL.host ?? "")")
+                let betterLabel: String
+                if betterURL.absoluteString.hasPrefix("https://github.com") {
+                    betterLabel = "GitHub 直连"
+                } else {
+                    betterLabel = remaining.first(where: { $0.url == betterURL })?.label ?? "加速源 \(betterURL.host ?? "")"
+                }
+                var reordered: [(label: String, url: URL)] = [(label: betterLabel, url: betterURL)]
+                for c in remaining where c.url != betterURL && c.url != downloadURL {
+                    reordered.append(c)
+                }
+                reordered.append((label: label, url: downloadURL))
+                remaining = reordered
             } catch {
                 if Task.isCancelled { break }
+                recordFailure(downloadURL)
+                saveUpdateSourceStats()
+                switchedBefore = true
                 let offile = fileSize(atPath: destinationURL.path)
                 print("[UpdateManager] #\(idx) 下载源失败(\(label)): \(error.localizedDescription)，已落盘: \(String(format: "%.1f", Double(offile)/1048576))MB，状态码: \(lastStatusCode)")
             }
         }
 
         // 全部失败：保留当前版本 .part，方便下次再点更新时断续传
+        saveUpdateSourceStats()
         downloadStatusHint = ""
         downloadSpeedText = ""
         downloadError = "所有下载源均失败，请检查网络"
@@ -641,4 +886,26 @@ class UpdateManager: ObservableObject {
         guard let url = releasePageURL ?? downloadURL, let urlObj = URL(string: url) else { return }
         UIApplication.shared.open(urlObj)
     }
+}
+
+
+/// 方案 A：下载中探测到更快的候选源（内部信号，带挑战者 URL）。
+struct UpdateSwitchSourceError: Error {
+    let url: URL
+}
+
+/// 方案 A：零字节看门狗共享状态（主线程 Task 与下载循环共享）。
+final class UpdateIdleBox: @unchecked Sendable {
+    var lastByteAt: Date = Date()
+    var finished: Bool = false
+    var timedOut: Bool = false
+    var task: URLSessionDataTask?
+}
+
+/// 方案 A：单个源的口碑条目（EWMA 吞吐 / 最近更新毫秒 / 冷却截止毫秒 / 失败次数）。
+struct UpdateSourceStat: Codable {
+    var bps: Double = 0
+    var updatedAt: Double = 0
+    var cooldownUntil: Double = 0
+    var fails: Int = 0
 }

@@ -1,12 +1,14 @@
-/// 平台层：自更新器（批次 K · K-更1；2026-12 下载链与断点续传优化版）。
+/// 平台层：自更新器（批次 K · K-更1；2026-12 下载链优化：方案 A 自适应选源）。
 ///
 /// 对齐 iOS `vbox/Services/UpdateManager.swift`（2026-12 同步优化）：
 /// 1. `check`：GitHub Releases `?per_page=1`（直连超时/失败自动回退公共加速代理拉 API JSON）
 ///    → 归一为 [UpdateManifest] → 与本地版本数值比较；5 分钟内存缓存；
-/// 2. `download`：可用加速代理池（`gh-proxy.com` / `gh-proxy.org` / `ghproxy.net` 慢备胎 + 直连 GitHub），
-///    生产环境默认先做**小分块并发竞速选最快源**，并记忆本会话最快源；
-///    429/403 冷却跳过；流式落盘 `.part`（按版本号区分文件防跨版本拼接），支持真 Range 断点续传
-///    （206 追加 / 200 覆盖重写）；15s 无数据看门狗超时切源；HTML 假包提前拦截 + SHA-256 校验；
+/// 2. `download`：可用加速代理池（`gh-proxy.com` / `gh-proxy.org` / `ghproxy.net` 慢备胎 + 直连 GitHub）：
+///    - 启动：读跨启动持久化的源口碑（EWMA 吞吐）排序 → 可选首块竞速；
+///    - 下载中（方案 A）：1s 滑动窗口测速；速度跌破绝对底线（30KB/s）持续 4s，或每下满
+///      6MB「段边界」时，后台对其它候选源并发发 256KB Range 探测（只认 206），挑战者须比
+///      当前源快 ≥1.3 倍且距上次切换 ≥6s 才切；切换走 `.part` + Range 断点续传，进度不回退；
+///    - 429/403 冷却 10 分钟（随源口碑一起落盘）；HTML 假包拦截；15s 无数据看门狗；SHA-256 校验；
 /// 3. `install`：Android 走 [UpdateInstallBridge]；桌面交给系统默认程序打开，失败回退发布页。
 library;
 
@@ -34,6 +36,21 @@ class _DownloadCancelled implements Exception {
   const _DownloadCancelled();
 }
 
+
+/// 下载中探测到更快的候选源（内部信号，带挑战者 URL）。
+class _SwitchSource implements Exception {
+  const _SwitchSource(this.url);
+  final String url;
+}
+
+/// 单个源的持久化口碑（EWMA 吞吐 / 冷却 / 失败计数）。
+class _SourceStat {
+  double bps = 0;
+  int updatedAtMs = 0;
+  int cooldownUntilMs = 0;
+  int fails = 0;
+}
+
 /// 自更新器（[ChangeNotifier]；设置页 / 更新弹窗监听其状态）。
 class Updater extends ChangeNotifier {
   /// 构造（依赖全可注入，便于单测）。
@@ -49,12 +66,24 @@ class Updater extends ChangeNotifier {
     bool? enableProbe,
     Duration streamIdleTimeout = defaultStreamIdleTimeout,
     List<String>? downloadProxies,
+    double? minSpeedBps,
+    Duration? slowTolerance,
+    Duration? minSwitchHold,
+    double? challengerAdvantage,
+    Duration? speedSampleInterval,
+    int? epochBytes,
   })  : _client = client ?? http.Client(),
         _enableProbe = enableProbe ?? (client == null),
         _streamIdleTimeout = streamIdleTimeout,
         _downloadProxies = List<String>.unmodifiable(
           downloadProxies ?? defaultDownloadProxies,
         ),
+        _minSpeedBps = minSpeedBps ?? defaultMinSpeedBps,
+        _slowTolerance = slowTolerance ?? defaultSlowTolerance,
+        _minSwitchHold = minSwitchHold ?? defaultMinSwitchHold,
+        _challengerAdvantage = challengerAdvantage ?? defaultChallengerAdvantage,
+        _speedSampleInterval = speedSampleInterval ?? defaultSpeedSampleInterval,
+        _epochBytes = epochBytes ?? defaultEpochBytes,
         _bridge = bridge ?? MethodChannelUpdateInstallBridge(),
         _platformOverride = platformOverride,
         _isAndroid = androidOverride ?? Platform.isAndroid,
@@ -78,11 +107,30 @@ class Updater extends ChangeNotifier {
   /// 非强制检查的最小间隔（对齐 iOS `checkInterval = 300s`）。
   static const Duration checkInterval = Duration(minutes: 5);
 
-  /// 慢速源阈值：低于该速率视为「该源过慢」（10 KB/s；切换已支持真续传，损失小）。
-  static const double minSpeedBps = 10240;
+  /// 慢速源绝对底线（30 KB/s；低于此值即计入慢速计时）。
+  static const double defaultMinSpeedBps = 30720;
 
-  /// 慢速持续多久判定该源不可用。
-  static const Duration slowTolerance = Duration(seconds: 12);
+  /// 慢速持续多久判定该源「疑似不可用」，触发挑战者探测（配合滞回 [defaultMinSwitchHold]）。
+  static const Duration defaultSlowTolerance = Duration(seconds: 4);
+
+  /// 切换后至少保持多久才允许再次切换（防抖动）。
+  static const Duration defaultMinSwitchHold = Duration(seconds: 6);
+
+  /// 挑战者必须比当前源快多少倍才切换（滞回，防两个源来回摇摆）。
+  static const double defaultChallengerAdvantage = 1.3;
+
+  /// 速度采样间隔（每次采样计算实时速度并更新 EWMA）。
+  static const Duration defaultSpeedSampleInterval = Duration(seconds: 1);
+
+  /// 每下载这么多新字节做一次「段边界」重新评估（探测挑战者）。
+  static const int defaultEpochBytes = 6 * 1024 * 1024;
+
+  /// 挑战者探测窗口（Range 请求字节数）与单次探测超时。
+  static const int probeWindowBytes = 256 * 1024;
+  static const Duration probeTimeout = Duration(seconds: 3);
+
+  /// 源口碑落盘文件名（与安装包同目录；不碰 UserDefaults / PrefsManager 契约键）。
+  static const String sourceStatsFileName = 'source_stats.json';
 
   /// 响应体流无数据看门狗超时（连续无 chunk 到达即切源；治代理回响应头后挂死）。
   static const Duration defaultStreamIdleTimeout = Duration(seconds: 15);
@@ -114,6 +162,14 @@ class Updater extends ChangeNotifier {
   final bool _enableProbe;
   final Duration _streamIdleTimeout;
   final List<String> _downloadProxies;
+  final double _minSpeedBps;
+  final Duration _slowTolerance;
+  final Duration _minSwitchHold;
+  final double _challengerAdvantage;
+  final Duration _speedSampleInterval;
+  final int _epochBytes;
+  /// 源口碑（key = 代理前缀 `https://gh-proxy.com` 或 `direct`）。
+  final Map<String, _SourceStat> _sourceStats = <String, _SourceStat>{};
   final Map<String, DateTime> _cooldownUntil = <String, DateTime>{};
   final UpdateInstallBridge _bridge;
 
@@ -318,7 +374,7 @@ class Updater extends ChangeNotifier {
 
   // ─────────────── 下载安装包 ───────────────
 
-  /// 下载当前平台安装包（候选代理 + 竞速/记忆选源 + 流式落盘真续传 + 校验）。
+  /// 下载当前平台安装包（方案 A：源口碑排序 + 竞速 + 下载中挑战者探测 + 滞回切换 + 断点续传 + 校验）。
   Future<void> download() async {
     final UpdateAsset? asset = _asset;
     final String url = asset?.url ?? '';
@@ -348,6 +404,9 @@ class Updater extends ChangeNotifier {
 
     // 清理旧版本残留 .part（防止跨版本拼字节，也释放磁盘）。
     _cleanupStaleParts(dir, dest.path, partPath);
+    // 读取上次的源口碑（EWMA 速度 / 冷却），用于冷启动排序（失败不影响下载）。
+    await _loadSourceStats();
+    if (token != _downloadToken) return;
 
     List<String> candidates = _orderedCandidates(url);
     if (_enableProbe && candidates.length > 1) {
@@ -357,24 +416,38 @@ class Updater extends ChangeNotifier {
     }
     if (token != _downloadToken) return;
 
-    for (int i = 0; i < candidates.length; i++) {
+    String? lastCandidate;
+    while (candidates.isNotEmpty) {
       if (token != _downloadToken) return;
-      final String candidate = candidates[i];
-      _currentSourceReset(candidate, i > 0);
+      final String candidate = candidates.removeAt(0);
+      _currentSourceReset(candidate, lastCandidate != null);
       _emit();
+      final Stopwatch attemptWatch = Stopwatch()..start();
+      final int bytesBefore = part.existsSync() ? part.lengthSync() : 0;
       try {
-        await _downloadTo(Uri.parse(candidate), dest, part, token);
+        await _downloadTo(
+          Uri.parse(candidate),
+          dest,
+          part,
+          token,
+          challengers: List<String>.of(candidates),
+        );
         if (token != _downloadToken) return;
-        final String expected = (asset.sha256).toLowerCase();
+        final String expected = asset.sha256.toLowerCase();
         if (expected.isNotEmpty) {
           final String actual = await _sha256File(dest);
           if (actual != expected) {
-            if (await dest.exists()) await dest.delete();
-            if (await part.exists()) await part.delete();
+            if (await dest.existsSync()) await dest.delete();
+            if (await part.existsSync()) await part.delete();
             throw StateError('安装包 SHA-256 校验失败');
           }
         }
+        final int bytesAfter = dest.existsSync() ? dest.lengthSync() : 0;
+        final int gained = bytesAfter > bytesBefore ? bytesAfter - bytesBefore : bytesAfter;
+        final double secs = attemptWatch.elapsedMicroseconds / 1e6;
+        _recordSuccess(candidate, secs > 0 ? gained / secs : 0.0);
         _rememberPreferredProxy(candidate);
+        await _saveSourceStats();
         _downloadProgress = 1;
         _downloadedPath = dest.path;
         _isDownloading = false;
@@ -383,18 +456,35 @@ class Updater extends ChangeNotifier {
         _emit();
         AppLog.info(logTag, '安装包下载完成：${dest.path}');
         return;
+      } on _DownloadCancelled {
+        return;
+      } on _SwitchSource catch (s) {
+        if (token != _downloadToken) return;
+        AppLog.info(logTag, '下载中探测到更快的源，断点切换：${_sourceLabel(s.url)}');
+        // 挑战者排最前；原源保留在队尾兜底（它可能只是暂时拥塞）。
+        candidates = <String>[
+          s.url,
+          ...candidates.where((String u) => u != s.url && u != candidate),
+          candidate,
+        ];
+        _recordFailure(candidate);
+        lastCandidate = candidate;
       } catch (e) {
         if (token != _downloadToken) return;
         AppLog.warn(logTag, '下载源失败：$candidate', error: e);
+        _recordFailure(candidate);
+        lastCandidate = candidate;
       }
     }
 
+    await _saveSourceStats();
     _downloadError = '所有下载源均失败，请检查网络';
     _isDownloading = false;
     _downloadStatusHint = '';
     _downloadSpeedBps = 0;
     _emit();
   }
+
 
   void _currentSourceReset(String candidate, bool isSwitch) {
     _downloadSourceLabel = _sourceLabel(candidate);
@@ -434,7 +524,11 @@ class Updater extends ChangeNotifier {
     }
   }
 
-  /// 生成下载候选 URL 列表：可用代理（去冷却、记忆最快源优先）+ 直连兜底。
+  /// 源口碑 key：代理用前缀（`https://gh-proxy.com`），直连用 `direct`。
+  String _statKey(String candidateUrl) => _proxyPrefixOf(candidateUrl) ?? 'direct';
+
+  /// 生成下载候选 URL 列表：可用代理（去冷却）→ 源口碑 EWMA 吞吐降序（同分保持默认顺序，
+  /// 会话记忆源加权 15%）→ 直连 GitHub 永远垫底。
   List<String> _orderedCandidates(String rawUrl) {
     final String host = Uri.tryParse(rawUrl)?.host ?? '';
     if (!_isGitHubAssetHost(host)) return <String>[rawUrl];
@@ -447,13 +541,86 @@ class Updater extends ChangeNotifier {
     if (active.isEmpty) active = List<String>.of(_downloadProxies);
 
     final String? pref = sessionPreferredProxy;
-    if (pref != null && active.contains(pref)) {
-      active = <String>[pref, ...active.where((String p) => p != pref)];
+    final Map<String, int> baseIndex = <String, int>{
+      for (int i = 0; i < active.length; i++) active[i]: i,
+    };
+    double scoreOf(String prefix) {
+      final double bps = _sourceStats[prefix]?.bps ?? 0;
+      return prefix == pref ? bps * 1.15 : bps;
     }
+
+    active.sort((String x, String y) {
+      final int c = scoreOf(y).compareTo(scoreOf(x));
+      if (c != 0) return c;
+      return (baseIndex[x] ?? 0).compareTo(baseIndex[y] ?? 0);
+    });
     return <String>[
       for (final String proxy in active) '$proxy/$rawUrl',
       rawUrl,
     ];
+  }
+
+  /// 读取源口碑（best-effort；损坏/缺失静默忽略）并恢复冷却表。
+  Future<void> _loadSourceStats() async {
+    try {
+      final Directory dir = await _directoryProvider();
+      final File f = File(p.join(dir.path, sourceStatsFileName));
+      if (!f.existsSync()) return;
+      final Object? decoded = jsonDecode(f.readAsStringSync());
+      if (decoded is! Map) return;
+      final int nowMs = DateTime.now().millisecondsSinceEpoch;
+      for (final MapEntry<dynamic, dynamic> e in decoded.entries) {
+        final Object? v = e.value;
+        if (v is! Map) continue;
+        final _SourceStat st = _SourceStat();
+        st.bps = (v['bps'] as num?)?.toDouble() ?? 0;
+        st.updatedAtMs = (v['updated_at'] as num?)?.toInt() ?? 0;
+        st.cooldownUntilMs = (v['cooldown_until'] as num?)?.toInt() ?? 0;
+        st.fails = (v['fails'] as num?)?.toInt() ?? 0;
+        _sourceStats['${e.key}'] = st;
+        if (st.cooldownUntilMs > nowMs) {
+          _cooldownUntil['${e.key}'] =
+              DateTime.fromMillisecondsSinceEpoch(st.cooldownUntilMs);
+        }
+      }
+    } catch (_) {
+      // 源口碑只是决策辅助，读失败按默认顺序走。
+    }
+  }
+
+  /// 源口碑落盘（best-effort）。
+  Future<void> _saveSourceStats() async {
+    try {
+      final Directory dir = await _directoryProvider();
+      if (!dir.existsSync()) await dir.create(recursive: true);
+      final Map<String, Object?> out = <String, Object?>{};
+      _sourceStats.forEach((String k, _SourceStat st) {
+        out[k] = <String, Object?>{
+          'bps': st.bps,
+          'updated_at': st.updatedAtMs,
+          'cooldown_until': st.cooldownUntilMs,
+          'fails': st.fails,
+        };
+      });
+      File(p.join(dir.path, sourceStatsFileName)).writeAsStringSync(jsonEncode(out));
+    } catch (_) {
+      // 忽略写入失败。
+    }
+  }
+
+  void _recordSuccess(String candidate, double bps) {
+    if (bps <= 0) return;
+    final _SourceStat st = _sourceStats.putIfAbsent(_statKey(candidate), () => _SourceStat());
+    st.bps = st.bps <= 0 ? bps : st.bps * 0.6 + bps * 0.4;
+    st.updatedAtMs = DateTime.now().millisecondsSinceEpoch;
+    st.cooldownUntilMs = 0;
+    st.fails = 0;
+  }
+
+  void _recordFailure(String candidate) {
+    final _SourceStat st = _sourceStats.putIfAbsent(_statKey(candidate), () => _SourceStat());
+    st.fails = st.fails + 1;
+    st.updatedAtMs = DateTime.now().millisecondsSinceEpoch;
   }
 
   static bool _isGitHubAssetHost(String host) =>
@@ -550,21 +717,112 @@ class Updater extends ChangeNotifier {
   }
 
   void _markCooldown(Uri uri) {
-    String? prefix = _proxyPrefixOf(uri.toString());
-    if (prefix == null && uri.host == 'github.com') prefix = uri.toString();
-    if (prefix != null) {
-      _cooldownUntil[prefix] = DateTime.now().add(rateLimitCooldown);
-      AppLog.warn(logTag, '源触发限流（429/403），冷却 10 分钟：$prefix');
+    final String key = _statKey(uri.toString());
+    final DateTime until = DateTime.now().add(rateLimitCooldown);
+    _cooldownUntil[key] = until;
+    final _SourceStat st = _sourceStats.putIfAbsent(key, () => _SourceStat());
+    st.cooldownUntilMs = until.millisecondsSinceEpoch;
+    AppLog.warn(logTag, '源触发限流（429/403），冷却 10 分钟：$key');
+  }
+
+  /// 在下载进行中并发探测其它候选源：对当前偏移发 256KB Range 请求（只认 206 且非 HTML），
+  /// 按 ≤900ms 窗口内的实际吞吐估算速度；挑战者须明显快于当前源（≥[_challengerAdvantage] 倍），
+  /// 或当前源低于绝对底线时挑战者更快，才返回该候选 URL。
+  Future<String?> _pickChallenger({
+    required List<String> challengers,
+    required int offset,
+    required double currentBps,
+    required int token,
+  }) async {
+    final DateTime now = DateTime.now();
+    final List<String> targets = <String>[];
+    for (final String c in challengers) {
+      final DateTime? until = _cooldownUntil[_statKey(c)];
+      if (until != null && until.isAfter(now)) continue;
+      targets.add(c);
+    }
+    if (targets.isEmpty) return null;
+    final List<Future<MapEntry<String, double>?>> tasks =
+        <Future<MapEntry<String, double>?>>[
+      for (final String c in targets) _probeChallenger(c, offset),
+    ];
+    List<MapEntry<String, double>?> results;
+    try {
+      results = await Future.wait(tasks)
+          .timeout(probeTimeout + const Duration(seconds: 1));
+    } catch (_) {
+      return null;
+    }
+    if (token != _downloadToken) return null;
+    final List<MapEntry<String, double>> ok =
+        results.whereType<MapEntry<String, double>>().toList()
+          ..sort((MapEntry<String, double> x, MapEntry<String, double> y) =>
+              y.value.compareTo(x.value));
+    if (ok.isEmpty) return null;
+    final MapEntry<String, double> best = ok.first;
+    final double bestBps = best.value;
+    if (bestBps <= 0) return null;
+    final bool clearlyFaster =
+        currentBps <= 0 || bestBps >= currentBps * _challengerAdvantage;
+    final bool belowFloor = currentBps < _minSpeedBps && bestBps > currentBps;
+    if (!clearlyFaster && !belowFloor) return null;
+    AppLog.info(
+      logTag,
+      '挑战者 ${_sourceLabel(best.key)} 更快：${(bestBps / 1024).round()}KB/s '
+          'vs 当前 ${(currentBps / 1024).round()}KB/s',
+    );
+    return best.key;
+  }
+
+  /// 单个挑战者探测：Range 请求当前偏移起 256KB，只接受 206，按时间窗口估算吞吐（null = 不可用）。
+  Future<MapEntry<String, double>?> _probeChallenger(String url, int offset) async {
+    final Stopwatch sw = Stopwatch()..start();
+    try {
+      final http.Request req = http.Request('GET', Uri.parse(url))
+        ..headers['user-agent'] = 'Mozilla/5.0'
+        ..headers['range'] = 'bytes=$offset-${offset + probeWindowBytes - 1}';
+      final http.StreamedResponse res =
+          await _client.send(req).timeout(probeTimeout);
+      if (res.statusCode != HttpStatus.partialContent) {
+        await res.stream.listen(null).cancel();
+        return null;
+      }
+      final String? ct = res.headers['content-type'];
+      if (ct != null && ct.toLowerCase().contains('text/html')) {
+        await res.stream.listen(null).cancel();
+        return null;
+      }
+      final StreamIterator<List<int>> it = StreamIterator<List<int>>(res.stream);
+      final DateTime t0 = DateTime.now();
+      int got = 0;
+      try {
+        while (got < probeWindowBytes &&
+            DateTime.now().difference(t0) < const Duration(milliseconds: 900)) {
+          final bool has = await it.moveNext().timeout(probeTimeout);
+          if (!has) break;
+          got += it.current.length;
+        }
+      } finally {
+        await it.cancel();
+      }
+      sw.stop();
+      if (got <= 0) return null;
+      final double secs = sw.elapsedMicroseconds / 1e6;
+      return MapEntry<String, double>(url, got / (secs <= 0 ? 0.001 : secs));
+    } catch (_) {
+      return null;
     }
   }
 
-  /// 流式下载单个候选地址到 `.part`，支持 206 续传 / 200 重写，带无数据看门狗与 HTML 拦截。
+  /// 流式下载单个候选地址到 `.part`：206 续传 / 200 重写；滑动窗口测速 + 段边界/慢速时探测
+  /// 挑战者，满足滞回条件抛 [_SwitchSource] 断点换源；带无数据看门狗、HTML 拦截、提前结束检测。
   Future<void> _downloadTo(
     Uri uri,
     File dest,
     File part,
-    int token,
-  ) async {
+    int token, {
+    List<String> challengers = const <String>[],
+  }) async {
     final int resumeFrom =
         part.existsSync() && part.lengthSync() > 0 ? part.lengthSync() : 0;
 
@@ -603,10 +861,14 @@ class Updater extends ChangeNotifier {
       int received = appending ? resumeFrom : 0;
       bool firstChunk = true;
       final StreamIterator<List<int>> it = StreamIterator<List<int>>(res.stream);
+      final DateTime attemptStart = DateTime.now();
       DateTime lastSampleAt = DateTime.now();
       DateTime lastEmitAt = DateTime.now();
+      DateTime? lastProbeAt;
       int lastSampleBytes = received;
       DateTime? slowSince;
+      double ewmaBps = 0;
+      int lastEpochAt = appending ? resumeFrom : 0;
       try {
         while (true) {
           if (token != _downloadToken) throw const _DownloadCancelled();
@@ -642,25 +904,45 @@ class Updater extends ChangeNotifier {
             _emit();
           }
 
-          // 每秒采样一次速度做慢速守卫。
+          // 滑动窗口测速（每个采样间隔算一次实时速度并平滑）。
           final int gapMs = now.difference(lastSampleAt).inMilliseconds;
-          if (gapMs >= 1000) {
-            final double speedBps = (received - lastSampleBytes) * 1000 / gapMs;
-            lastSampleBytes = received;
-            lastSampleAt = now;
-            _downloadSpeedBps = speedBps;
-            if (speedBps < minSpeedBps && received > (appending ? resumeFrom : 0)) {
-              slowSince ??= now;
-              if (now.difference(slowSince) >= slowTolerance) {
-                AppLog.warn(logTag, '源持续慢速（${(speedBps / 1024).round()}KB/s），断点切换');
-                throw StateError('下载速度过慢，切换源');
-              }
-            } else {
-              slowSince = null;
-            }
+          if (gapMs < _speedSampleInterval.inMilliseconds) continue;
+          final double speedBps = (received - lastSampleBytes) * 1000 / gapMs;
+          lastSampleBytes = received;
+          lastSampleAt = now;
+          _downloadSpeedBps = speedBps;
+          ewmaBps = ewmaBps <= 0 ? speedBps : ewmaBps * 0.7 + speedBps * 0.3;
+
+          if (speedBps < _minSpeedBps) {
+            slowSince ??= now;
+          } else {
+            slowSince = null;
           }
+          final bool tooSlow =
+              slowSince != null && now.difference(slowSince) >= _slowTolerance;
+          final bool epochDone =
+              (received - lastEpochAt) >= _epochBytes;
+          final bool canProbe = challengers.isNotEmpty &&
+              (tooSlow || epochDone) &&
+              now.difference(attemptStart) >= _minSwitchHold &&
+              (lastProbeAt == null ||
+                  now.difference(lastProbeAt) >= probeTimeout + const Duration(seconds: 2));
+          if (!canProbe) continue;
+          lastProbeAt = now;
+          lastEpochAt = received;
+          final String? better = await _pickChallenger(
+            challengers: challengers,
+            offset: received,
+            currentBps: ewmaBps,
+            token: token,
+          );
+          if (token != _downloadToken) throw const _DownloadCancelled();
+          if (better != null) throw _SwitchSource(better);
         }
         await sink.flush();
+        if (total > 0 && received < total) {
+          throw StateError('响应提前结束（$received/$total），切换源续传');
+        }
       } finally {
         await it.cancel();
       }
