@@ -189,6 +189,7 @@ class SourceGovernanceUseCases {
     String keyword, {
     required void Function(List<VodItem>) onBatch,
     void Function(String)? onLog,
+    Set<String> excludeKeys = const <String>{},
   }) async {
     final void Function(String) log = onLog ?? (_) {};
     if (!_store.fallbackEnabled) {
@@ -198,7 +199,11 @@ class SourceGovernanceUseCases {
     final CmsV10Datasource? cms = _cms;
     if (cms == null) return;
 
-    final List<FallbackSearchSource> sources = customFallbackSources();
+    // excludeKeys：已由主搜索通道（listSites → searchContent）覆盖的源 key，
+    // 避免自定义切片源并入切换源列表后被同一轮搜索重复请求。
+    final List<FallbackSearchSource> sources = customFallbackSources()
+        .where((FallbackSearchSource s) => !excludeKeys.contains(s.key))
+        .toList(growable: false);
     if (sources.isEmpty) {
       log('无自定义切片源，跳过兜底搜索');
       return;

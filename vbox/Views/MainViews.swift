@@ -374,6 +374,27 @@ struct HomeView: View {
                 settings.isTabBarHidden = newValue != nil
             }
         }
+        // 设置页增删自定义切片源 / 切换兜底开关 → 首页切换源列表实时刷新
+        .onReceive(NotificationCenter.default.publisher(for: .spiderSitesDidUpdate)) { _ in
+            Task {
+                let items = await SpiderManager.shared.fetchAllSourceDisplayItemsAsync()
+                await MainActor.run {
+                    updateAllSources(items)
+                    if let sel = selectedSource, !items.contains(where: { $0.id == sel.id }) {
+                        selectedSource = nil
+                    }
+                }
+            }
+        }
+        // 每次打开切换源浮层时刷新（兜底，确保刚添加的自定义源立即可见）
+        .onChange(of: showSourcePicker) { opened in
+            if opened {
+                Task {
+                    let items = await SpiderManager.shared.fetchAllSourceDisplayItemsAsync()
+                    await MainActor.run { updateAllSources(items) }
+                }
+            }
+        }
     }
 
     private var doubanHomeContent: some View {

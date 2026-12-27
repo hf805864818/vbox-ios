@@ -27,6 +27,7 @@ import 'data/datasources/local/log_file_sink.dart';
 import 'data/datasources/local/prefs_manager.dart';
 import 'data/datasources/local/push_play_store.dart';
 import 'data/datasources/local/source_governance_store.dart';
+import 'domain/entities/source/source_governance.dart';
 import 'data/datasources/local/subscribe_config_store.dart';
 import 'data/datasources/local/tg_search_config_store.dart';
 import 'data/datasources/local/tmdb_config_store.dart';
@@ -478,6 +479,10 @@ class _VBoxAppState extends State<VBoxApp> with WidgetsBindingObserver {
         loadAllSources: _loadAllSources,
         cmsDatasource: _cmsDatasource,
         scriptBaseUrl: () => _allSourcesUrl,
+        // 自定义切片源并入切换源列表（受 fallback_enabled 开关门控；与搜索同源）。
+        customFallbackSites: () => SourceGovernanceStore.instance.fallbackEnabled
+            ? SourceGovernanceStore.instance.customFallbackSites
+            : const <FallbackSite>[],
         // 脚本 cache-first：与同步落盘共用同一缓存实例。
         spiderScriptCache: _spiderScriptCache,
         // Node 承载源调用前等常驻宿主就绪（对齐 iOS

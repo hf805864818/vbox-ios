@@ -14,6 +14,7 @@ import 'package:vbox/core/network/http_client.dart';
 import 'package:vbox/core/utils/result.dart';
 import 'package:vbox/data/datasources/remote/remote.dart';
 import 'package:vbox/domain/entities/remote_source/remote_source.dart';
+import 'package:vbox/domain/entities/source/source_governance.dart';
 import 'package:vbox/domain/entities/spider/spider.dart';
 import 'package:vbox/domain/usecases/usecases.dart';
 import 'package:vbox/platform/runtime/jsc_ffi.dart';
@@ -195,6 +196,49 @@ void main() {
       expect(r.isSuccess, isTrue, reason: '${r.failureOrNull}');
       expect(r.valueOrNull!.map((SiteConfig s) => s.key), <String>['a', 'b']);
     });
+
+    test('自定义切片源并入切换源列表（key=fallback_<host>，归 API 分组）', () async {
+      final ContentBrowseUseCases uc = ContentBrowseUseCases(
+        loadAllSources: () async => Success<AllSourcesContainer>(
+          buildContainer(<Map<String, Object?>>[
+            siteJson(key: 'a', type: 0, api: 'https://a.com'),
+          ]),
+        ),
+        customFallbackSites: () => const <FallbackSite>[
+          FallbackSite(
+            name: 'uu 采集',
+            api: 'https://caiji.nuue.vip/api.php/provide/vod/',
+          ),
+        ],
+      );
+      final Result<List<SiteConfig>> r = await uc.listSites();
+      expect(r.isSuccess, isTrue, reason: '${r.failureOrNull}');
+      final Map<String, SiteConfig> byKey = <String, SiteConfig>{
+        for (final SiteConfig s in r.valueOrNull!) s.key: s,
+      };
+      expect(byKey.keys, contains('fallback_caiji.nuue.vip'));
+      final SiteConfig fb = byKey['fallback_caiji.nuue.vip']!;
+      expect(fb.name, 'uu 采集');
+      expect(fb.type, 1);
+      expect(fb.categoryLabel, 'API');
+      expect(fb.api, 'https://caiji.nuue.vip/api.php/provide/vod/');
+    });
+
+    test('自定义切片源未注入 / 同 api 已在 allSources → 不重复出现', () async {
+      final ContentBrowseUseCases uc = ContentBrowseUseCases(
+        loadAllSources: () async => Success<AllSourcesContainer>(
+          buildContainer(<Map<String, Object?>>[
+            siteJson(key: 'dup', type: 0, api: 'https://dup.example.com/api.php'),
+          ]),
+        ),
+        customFallbackSites: () => const <FallbackSite>[
+          FallbackSite(name: '重复源', api: 'https://dup.example.com/api.php'),
+          FallbackSite(name: '无效源', api: '   '),
+        ],
+      );
+      final Result<List<SiteConfig>> r = await uc.listSites();
+      expect(r.valueOrNull!.map((SiteConfig s) => s.key), <String>['dup']);
+    });
   });
 
   group('homeContent', () {
@@ -273,6 +317,35 @@ void main() {
       expect(r.isSuccess, isTrue, reason: '${r.failureOrNull}');
       expect(r.valueOrNull!.classes!.single.typeName, '电影');
       expect(r.valueOrNull!.list!.single.vodName, '片A');
+    });
+
+    test('CMS 路径：自定义切片源合成 key（fallback_<host>）可解析并取首页', () async {
+      final ContentBrowseUseCases uc = ContentBrowseUseCases(
+        loadAllSources: () async => Success<AllSourcesContainer>(
+          buildContainer(<Map<String, Object?>>[]),
+        ),
+        customFallbackSites: () => const <FallbackSite>[
+          FallbackSite(
+            name: 'uu 采集',
+            api: 'https://caiji.nuue.vip/api.php/provide/vod/',
+          ),
+        ],
+        cmsDatasource: CmsV10Datasource(
+          client: cmsClient(
+            classes: <Map<String, Object?>>[
+              <String, Object?>{'type_id': '1', 'type_name': '电影'},
+            ],
+            list: <Map<String, Object?>>[
+              <String, Object?>{'vod_id': '9', 'vod_name': '自定义源片', 'vod_pic': ''},
+            ],
+          ),
+        ),
+      );
+      final Result<HomeContentResult> r =
+          await uc.homeContent('fallback_caiji.nuue.vip');
+      expect(r.isSuccess, isTrue, reason: '${r.failureOrNull}');
+      expect(r.valueOrNull!.classes!.single.typeName, '电影');
+      expect(r.valueOrNull!.list!.single.vodName, '自定义源片');
     });
 
     test('CMS 未注入数据源 → UnsupportedFailure', () async {

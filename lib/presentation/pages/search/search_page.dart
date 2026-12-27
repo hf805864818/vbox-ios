@@ -309,7 +309,7 @@ class _SearchPageState extends State<SearchPage> {
               : _searchSite(s, kw, seq: seq),
         );
       }
-      _collectExtraSources(kw, tasks, seq: seq);
+      _collectExtraSources(kw, tasks, seq: seq, sites: sites);
       await Future.wait(tasks);
     } catch (e) {
       // 扇出异常兜底（源清单拉取抛错等）：写回错误态，**绝不让 `_loading` 悬着**。
@@ -415,6 +415,7 @@ class _SearchPageState extends State<SearchPage> {
     String keyword,
     List<Future<void>> tasks, {
     required int seq,
+    List<SiteConfig> sites = const <SiteConfig>[],
   }) {
     final ZhanyuanSearchUseCases? zhanyuan = _zhanyuan;
     final TencentVideoNativeSpider? tencent = _tencent;
@@ -484,6 +485,12 @@ class _SearchPageState extends State<SearchPage> {
         governance
             .searchFallback(
               keyword,
+              // 已并入切换源列表的自定义切片源（fallback_<host>）已由上面的逐源
+              // searchContent 通道搜索，这里排除，避免同一源搜两遍。
+              excludeKeys: sites
+                  .map((SiteConfig s) => s.key)
+                  .where((String k) => k.startsWith('fallback_'))
+                  .toSet(),
               onBatch: (List<VodItem> items) {
                 if (!mounted || items.isEmpty || seq != _searchSeq) return;
                 setState(() => _mergeResults(items));

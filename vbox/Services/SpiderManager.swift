@@ -44,7 +44,12 @@ class SpiderManager: ObservableObject {
     private var _cachedSourceDisplayItems: [SourceDisplayItem]?
     @Published var customParsers: [ParseConfig] = []  // 用户自定义解析器
     @Published var fallbackEnabled: Bool = true {   // 兜底源开关
-        didSet { UserDefaults.standard.set(fallbackEnabled, forKey: "fallback_enabled") }
+        didSet {
+            UserDefaults.standard.set(fallbackEnabled, forKey: "fallback_enabled")
+            // 兜底切片资源开关变化 → 切换源列表（自定义切片源并入/隐藏）与搜索同步生效。
+            invalidateSourceDisplayCache()
+            NotificationCenter.default.post(name: .spiderSitesDidUpdate, object: nil)
+        }
     }
     @Published var customFallbackSites: [(name: String, api: String)] = []  // 自定义兜底源
     var enginesCount: Int { engines.count }
@@ -237,6 +242,37 @@ class SpiderManager: ObservableObject {
     func saveCustomFallbackSites() {
         let arr = customFallbackSites.map { ["name": $0.name, "api": $0.api] }
         UserDefaults.standard.set(arr, forKey: "custom_fallback_sites")
+        // 自定义切片源增删 → 切换源列表缓存失效（add/remove 另发 spiderSitesDidUpdate 通知）。
+        invalidateSourceDisplayCache()
+    }
+
+    /// 自定义切片源 → 切换源展示项（受 fallback_enabled 开关门控；key 规则 `fallback_<host>`
+    /// 与 Flutter `SourceGovernanceUseCases.fallbackKeyFor` 对齐）。
+    private func customFallbackDisplayItems() -> [SourceDisplayItem] {
+        guard fallbackEnabled else { return [] }
+        let rm = RemoteSourceConfigManager.shared
+        var out: [SourceDisplayItem] = []
+        for cs in customFallbackSites {
+            let api = cs.api.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !api.isEmpty else { continue }
+            let fullHost = extractHost(from: api)
+            if fullHost != api, rm.isHostDisabled(fullHost) { continue }
+            let host = URL(string: api)?.host ?? api
+            let id = "fallback_\(host)"
+            if out.contains(where: { $0.id == id || $0.api == api }) { continue }
+            out.append(SourceDisplayItem(
+                id: id,
+                name: cs.name,
+                category: .api,
+                supportsHome: true,
+                api: api,
+                searchUrl: nil,
+                engineKey: nil,
+                referer: extractReferer(from: api),
+                siteKey: id
+            ))
+        }
+        return out
     }
 
     private func loadCustomFallbackSites() {
@@ -3799,20 +3835,71 @@ globalThis.__JS_SPIDER__ = _spider;
             }
             guard let html = String(data: data, encoding: .utf8) else {
                 if let gbkData = try? NSString(data: data, encoding: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue))) as String? {
-                    let result = await parseCloudHTML(html: gbkData, extraPanHosts: extraHosts, extraPanNames: extraNames)
+                    var result = await parseCloudHTML(html: gbkData, extraPanHosts: extraHosts, extraPanNames: extraNames)
+                    if result == nil {
+                        result = await resolveCloudDownloadPage(html: gbkData, baseURL: url, extraPanHosts: extraHosts, extraPanNames: extraNames)
+                    }
                     if let result { cacheCloudPlay(result, for: detailURL) }
                     return result
                 }
                 print("[SpiderManager] ❌ 编码错误")
                 return nil
             }
-            let result = await parseCloudHTML(html: html, extraPanHosts: extraHosts, extraPanNames: extraNames)
+            var result = await parseCloudHTML(html: html, extraPanHosts: extraHosts, extraPanNames: extraNames)
+            if result == nil {
+                // 4KTOP 等站点改版后详情页不再直接给网盘直链，链接放在
+                // 「下载」按钮指向的 /voddown/ 页面里，抓下载页再提取一次。
+                result = await resolveCloudDownloadPage(html: html, baseURL: url, extraPanHosts: extraHosts, extraPanNames: extraNames)
+            }
             if let result { cacheCloudPlay(result, for: detailURL) }
             return result
         } catch {
             print("[SpiderManager] resolveCloudPlay 失败: \(error.localizedDescription)")
             return nil
         }
+    }
+
+    /// 详情页无网盘直链时，抓取页面里「下载」按钮指向的下载页再提取一次。
+    /// 4KTOP 这类 MacCMS 站点改版后详情页只剩 `/voddown/{id}-{page}-{ep}/`
+    /// 链接，真正的 115/夸克分享链接在下载页。最多试 3 个候选，失败/被拦
+    /// （非 200）静默跳过。
+    private func resolveCloudDownloadPage(html: String, baseURL: URL, extraPanHosts: [String]? = nil, extraPanNames: [String: String]? = nil) async -> (links: [(url: String, name: String)], siteName: String)? {
+        guard let regex = try? NSRegularExpression(pattern: #"href\s*=\s*["']([^"']*(?:/voddown/|/down/|voddown)[^"']*)["']"#, options: [.caseInsensitive]) else {
+            return nil
+        }
+        let ns = html as NSString
+        var candidates: [String] = []
+        var seen = Set<String>()
+        for match in regex.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
+            guard match.numberOfRanges > 1 else { continue }
+            let raw = ns.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if raw.isEmpty { continue }
+            guard let resolved = URL(string: raw, relativeTo: baseURL)?.absoluteURL else { continue }
+            let full = resolved.absoluteString
+            if !full.hasPrefix("http://") && !full.hasPrefix("https://") { continue }
+            if seen.contains(full) { continue }
+            seen.insert(full)
+            candidates.append(full)
+            if candidates.count >= 3 { break }
+        }
+        for link in candidates {
+            guard let linkURL = URL(string: link) else { continue }
+            var req = URLRequest(url: linkURL)
+            req.timeoutInterval = 10
+            req.setValue(cloudPcUA, forHTTPHeaderField: "User-Agent")
+            req.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
+            req.setValue("gzip, deflate", forHTTPHeaderField: "Accept-Encoding")
+            req.setValue(baseURL.absoluteString, forHTTPHeaderField: "Referer")
+            guard let (data, response) = try? await URLSession.shared.data(for: req),
+                  let httpResp = response as? HTTPURLResponse, httpResp.statusCode == 200,
+                  let dhtml = String(data: data, encoding: .utf8) else {
+                continue
+            }
+            if let result = await parseCloudHTML(html: dhtml, extraPanHosts: extraPanHosts, extraPanNames: extraPanNames), !result.links.isEmpty {
+                return result
+            }
+        }
+        return nil
     }
 
     /// binhd.com 详情页解析：通过复制链接 API 获取网盘地址
@@ -4213,7 +4300,20 @@ globalThis.__JS_SPIDER__ = _spider;
             return mode == .apiEndpoint || site.type == 0 || site.type == 1
         }
         // 如果 apiSites 为空，降级用 allApiSites
-        let detailSites = apiSites.isEmpty ? allApiSites : apiSites
+        var detailSites = apiSites.isEmpty ? allApiSites : apiSites
+
+        // 补齐自定义切片源（切换源选中 `fallback_<host>` 后能解析详情/播放）
+        if fallbackEnabled {
+            for fb in allFallbackSites {
+                let fbApi = fb.api.trimmingCharacters(in: .whitespacesAndNewlines)
+                if fbApi.isEmpty { continue }
+                if detailSites.contains(where: {
+                    ($0.api ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == fbApi
+                }) { continue }
+                let host = URL(string: fbApi)?.host ?? fbApi
+                detailSites.append(SiteConfig(key: "fallback_\(host)", name: fb.name, type: 1, api: fbApi))
+            }
+        }
 
         if detailSites.isEmpty {
             print("[SpiderManager] nativeDetail 失败: 无可用的 type=1 站点")
@@ -4977,6 +5077,12 @@ globalThis.__JS_SPIDER__ = _spider;
             ))
         }
 
+        // 5. 自定义切片源（设置页「管理自定义切片源」添加的兜底 API 源；开关门控）
+        for fb in customFallbackDisplayItems()
+        where !items.contains(where: { $0.id == fb.id || $0.api == fb.api }) {
+            items.append(fb)
+        }
+
         // 按分类排序（网盘在前）
         items.sort { a, b in
             if a.category.sortOrder != b.category.sortOrder {
@@ -5054,7 +5160,8 @@ globalThis.__JS_SPIDER__ = _spider;
         cloudSites: [CloudSiteConfig],
         allSites: [SiteConfig],
         engineKeys: [String],
-        zhanyuanSites: [ZhanyuanSite]
+        zhanyuanSites: [ZhanyuanSite],
+        customFallbackItems: [SourceDisplayItem] = []
     ) -> [SourceDisplayItem] {
         var items: [SourceDisplayItem] = []
 
@@ -5156,6 +5263,12 @@ globalThis.__JS_SPIDER__ = _spider;
             ))
         }
 
+        // 5. 自定义切片源（调用方在 MainActor 上先生成快照再传入）
+        for fb in customFallbackItems
+        where !items.contains(where: { $0.id == fb.id || $0.api == fb.api }) {
+            items.append(fb)
+        }
+
         items.sort { a, b in
             if a.category.sortOrder != b.category.sortOrder {
                 return a.category.sortOrder < b.category.sortOrder
@@ -5175,6 +5288,8 @@ globalThis.__JS_SPIDER__ = _spider;
         let engineKeysSnapshot = Array(engines.keys)
         let bundleSourcesEnabled = UserDefaults.standard.object(forKey: RemoteSourceConfigKeys.bundleSourcesEnabled) as? Bool ?? false
         let remoteDefaultSourceEnabled = RemoteSourceConfigManager.shared.remoteDefaultSourceEnabled
+        // 自定义切片源在主线程先生成快照（手势隔离：nonisolated 构建器只收纯值）
+        let customFallbackItemsSnapshot = customFallbackDisplayItems()
 
         let result = await withCheckedContinuation { (continuation: CheckedContinuation<[SourceDisplayItem], Never>) in
             DispatchQueue.global(qos: .userInitiated).async {
@@ -5192,7 +5307,8 @@ globalThis.__JS_SPIDER__ = _spider;
                     cloudSites: cloudSites,
                     allSites: allSitesSnapshot,
                     engineKeys: engineKeysSnapshot,
-                    zhanyuanSites: zhanyuanSites
+                    zhanyuanSites: zhanyuanSites,
+                    customFallbackItems: customFallbackItemsSnapshot
                 )
                 continuation.resume(returning: items)
             }

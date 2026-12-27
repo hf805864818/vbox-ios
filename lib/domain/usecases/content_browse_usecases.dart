@@ -23,8 +23,10 @@ import '../../platform/runtime/quickjs_ffi.dart';
 import '../../platform/spider/node_http_client.dart';
 import '../../platform/spider/spider_engine_factory.dart';
 import '../entities/remote_source/remote_source.dart';
+import '../entities/source/source_governance.dart';
 import '../entities/spider/spider.dart';
 import 'music_source_filter.dart';
+import 'source_governance_usecases.dart';
 
 /// TG 搜索蜘蛛站点 key（对齐 iOS `SpiderManager.swift` L1394 的注入判定）。
 const String _tgSearchSiteKey = 'js_TG搜索';
@@ -47,6 +49,7 @@ class ContentBrowseUseCases {
     this.scriptBaseUrl,
     SpiderScriptCache? spiderScriptCache,
     Future<void> Function()? waitNodeReady,
+    this.customFallbackSites,
   })  : _engineFactory = engineFactory,
         _cmsDatasource = cmsDatasource,
         _quickJsBridge = quickJsBridge,
@@ -56,6 +59,34 @@ class ContentBrowseUseCases {
 
   /// 站点聚合加载器。
   final Future<Result<AllSourcesContainer>> Function() loadAllSources;
+
+  /// 自定义切片源提供者（设置页「管理自定义切片源」的条目；可空 = 无自定义源）。
+  ///
+  /// 由装配层注入 `SourceGovernanceStore.instance.customFallbackSites` 并按
+  /// `fallback_enabled` 开关门控；与搜索/详情链路共用同一 `fallback_<host>` 合成 key，
+  /// 使切换源选中的自定义源能直接解析到 `SiteConfig(type: 1)` 走 CMS 链路。
+  final List<FallbackSite> Function()? customFallbackSites;
+
+  /// 当前生效的自定义切片源（去空、去重，key 规则同 `fallbackKeyFor`）。
+  List<SiteConfig> _customFallbackSiteConfigs() {
+    final List<FallbackSite> raw =
+        customFallbackSites?.call() ?? const <FallbackSite>[];
+    final List<SiteConfig> out = <SiteConfig>[];
+    for (final FallbackSite s in raw) {
+      if (!s.isValid) continue;
+      final String key = SourceGovernanceUseCases.fallbackKeyFor(s.api);
+      if (key.isEmpty) continue;
+      if (out.any((SiteConfig e) => e.key == key || e.api == s.api)) continue;
+      out.add(SiteConfig(
+        key: key,
+        name: s.name.trim(),
+        type: 1,
+        api: s.api.trim(),
+        searchable: 1,
+      ));
+    }
+    return out;
+  }
 
   /// 脚本相对路径基址（`allSources` 清单 URL），对齐 iOS `subBaseURL`。
   ///
@@ -121,6 +152,15 @@ class ContentBrowseUseCases {
     }
     for (final CloudSiteConfig c in container.cloudSites) {
       add(c.toSiteConfig());
+    }
+    // 自定义切片源（设置页添加的兜底 API 源）也并入切换源列表：
+    // 与网盘源一样按 key 去重，同 api 地址已在 allSources 出现时不再重复。
+    for (final SiteConfig fb in _customFallbackSiteConfigs()) {
+      if (out.any((SiteConfig e) =>
+          e.key == fb.key || (e.api ?? '').trim() == (fb.api ?? '').trim())) {
+        continue;
+      }
+      add(fb);
     }
     return out;
   }
@@ -291,6 +331,15 @@ class ContentBrowseUseCases {
         final SiteConfig s = c.toSiteConfig();
         if (s.key == key) {
           site = s;
+          break;
+        }
+      }
+    }
+    if (site == null) {
+      // 自定义切片源合成 key（`fallback_<host>`）：与切换源列表/搜索/详情同一口径。
+      for (final SiteConfig fb in _customFallbackSiteConfigs()) {
+        if (fb.key == key) {
+          site = fb;
           break;
         }
       }

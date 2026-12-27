@@ -19,6 +19,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/utils/result.dart';
+import '../../../data/datasources/local/source_governance_store.dart';
 import '../../../domain/entities/douban/douban_models.dart';
 import '../../../domain/entities/spider/spider.dart';
 import '../../../domain/usecases/usecases.dart';
@@ -63,8 +64,16 @@ class _VboxHomePageState extends State<VboxHomePage> with VboxLifecycleMixin {
 
   @override
   void dispose() {
+    SourceGovernanceStore.instance.removeListener(_onGovernanceChanged);
     _searchFocus.dispose();
     super.dispose();
+  }
+
+  /// 源治理变化（自定义切片源增删 / 兜底开关切换）→ 清缓存并重拉切换源列表。
+  void _onGovernanceChanged() {
+    _cachedSites = null;
+    if (!mounted) return;
+    unawaited(_loadSites());
   }
 
   @override
@@ -72,6 +81,7 @@ class _VboxHomePageState extends State<VboxHomePage> with VboxLifecycleMixin {
     super.initState();
     _uc = context.read<ContentBrowseUseCases>();
     // 对齐 iOS `HomeView.onAppear`：有缓存先恢复，无缓存才加载（不阻塞首屏）。
+    SourceGovernanceStore.instance.addListener(_onGovernanceChanged);
     final List<SiteConfig>? cachedSites = _cachedSites;
     if (cachedSites != null) {
       _sites = cachedSites;
@@ -113,7 +123,13 @@ class _VboxHomePageState extends State<VboxHomePage> with VboxLifecycleMixin {
     if (!mounted) return;
     final List<SiteConfig> sites = result.valueOrNull ?? const <SiteConfig>[];
     _cachedSites = sites;
-    setState(() => _sites = sites);
+    setState(() {
+      _sites = sites;
+      // 当前选中的自定义源被删除 / 兜底开关关闭 → 自动回豆瓣默认内容。
+      if (_siteKey != null && !sites.any((SiteConfig s) => s.key == _siteKey)) {
+        _siteKey = null;
+      }
+    });
   }
 
   /// 回前台补拉站点清单（UI-E4）：有缓存则静默复用，不重复请求。
@@ -135,13 +151,13 @@ class _VboxHomePageState extends State<VboxHomePage> with VboxLifecycleMixin {
   }
 
   Future<void> _switchSource() async {
+    // 每次打开切换源浮层前强制刷新（设置页刚添加/删除的自定义切片源立即可见）。
+    _cachedSites = null;
+    await _loadSites();
+    if (!mounted) return;
     if (_sites.isEmpty) {
-      await _loadSites();
-      if (!mounted) return;
-      if (_sites.isEmpty) {
-        VboxToast.show(context, '暂无可用站点，当前为豆瓣推荐');
-        return;
-      }
+      VboxToast.show(context, '暂无可用站点，当前为豆瓣推荐');
+      return;
     }
     final String? picked = await showVboxSourceSheet(
       context,

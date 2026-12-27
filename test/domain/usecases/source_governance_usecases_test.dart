@@ -152,6 +152,47 @@ void main() {
       );
     });
 
+    test('兜底源搜索：excludeKeys 命中已并入切换源的 key → 不再重复请求', () async {
+      final _FakeCms cms = _FakeCms(<String, List<CmsV10Video>>{
+        'https://a.example.com/api.php': <CmsV10Video>[_video('1', '甲')],
+        'https://b.example.com/api.php': <CmsV10Video>[_video('2', '乙')],
+      });
+      final SourceGovernanceUseCases uc = _useCases(cms: cms);
+      await SourceGovernanceStore.instance
+          .addCustomFallbackSite(_fallback('甲源', 'https://a.example.com/api.php'));
+      await SourceGovernanceStore.instance
+          .addCustomFallbackSite(_fallback('乙源', 'https://b.example.com/api.php'));
+
+      final List<List<VodItem>> batches = <List<VodItem>>[];
+      await uc.searchFallback(
+        '功夫',
+        onBatch: batches.add,
+        excludeKeys: <String>{'fallback_a.example.com'},
+      );
+
+      expect(cms.requested, <String>['https://b.example.com/api.php']);
+      expect(batches, hasLength(1));
+      expect(batches.single.single.engineKey, 'fallback_b.example.com');
+    });
+
+    test('兜底源搜索：excludeKeys 覆盖全部自定义源 → 零请求', () async {
+      final _FakeCms cms = _FakeCms(<String, List<CmsV10Video>>{
+        'https://a.example.com/api.php': <CmsV10Video>[_video('1', '甲')],
+      });
+      final SourceGovernanceUseCases uc = _useCases(cms: cms);
+      await SourceGovernanceStore.instance
+          .addCustomFallbackSite(_fallback('甲源', 'https://a.example.com/api.php'));
+
+      final List<List<VodItem>> batches = <List<VodItem>>[];
+      await uc.searchFallback(
+        '功夫',
+        onBatch: batches.add,
+        excludeKeys: <String>{'fallback_a.example.com'},
+      );
+      expect(cms.requested, isEmpty);
+      expect(batches, isEmpty);
+    });
+
     test('空结果源不回调（对齐 iOS 空集合跳过）', () async {
       final _FakeCms cms = _FakeCms(<String, List<CmsV10Video>>{
         'https://a.example.com/api.php': <CmsV10Video>[_video('1', '甲')],
