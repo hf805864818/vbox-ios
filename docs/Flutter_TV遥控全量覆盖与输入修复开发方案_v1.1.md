@@ -865,3 +865,37 @@ class TvFocusStyle {
   - `downloadSpeedText` / `downloadSizeText` / `downloadSourceLabel` / `downloadStatusHint` 并在 `UpdateSheet` 展示。
 - 提交链：`7e6b399c`（P0 五文件）→ `83ae0964`（修 Flutter analyze 6 处告警）→ `6d0a97cfc9`（Swift async 修正）→ `06124e3325`（iOS Swift 改用已验证 API 重写）。
 - 期间 GitLab Actions 于 05:02–05:42 UTC 被账号邮箱验证拦截（`startup_failure`，横幅：Please verify your email address to run GitHub Actions workflows）；验证解除后 05:42 UTC 起 Build IPA 正常起跑。
+
+
+### 18.7 自定义切片源并入切换源列表（2026-12-27，两端）
+
+#### 18.7.1 原因
+
+- 设置页「管理自定义切片源」（切片资源管理 `FallbackConfigView` / `FallbackSliceSourcePage`）保存的条目落在契约键 `custom_fallback_sites`（`SpiderManager.customFallbackSites` / Flutter `SourceGovernanceStore.customFallbackSites`），**重启后能恢复、搜索链路能搜到**；
+- 但两端「切换源」列表构建器从未读取这份配置：
+  - iOS `SpiderManager.fetchAllSourceDisplayItems()` / `buildSourceDisplayItemsOffMain()` 只组 4 段（网盘 / API / JS·音乐蜘蛛 / 站源），没有自定义切片源；`HomeView.allSources` 取自这两个函数，且不监听源变化，仅在 `sourceListReady` 变化时刷新；
+  - Flutter `ContentBrowseUseCases._unifiedSites()` 只组 `container.sites + container.cloudSites`，`_resolve()` 也不认 `fallback_<host>` 合成 key；`VboxHomePage._cachedSites` 是静态缓存且只在 `_sites.isEmpty` 时加载，未监听 `SourceGovernanceStore`；
+- 结果：添加自定义切片源后切换源列表（含重启）不显示，但搜索能搜到（搜索独立走 `allFallbackSites` / `searchFallback`）。
+
+#### 18.7.2 修复（提交 `7dd24c530e`，9 个文件）
+
+**iOS（`vbox/Services/SpiderManager.swift`、`vbox/Views/MainViews.swift`）**
+- 新增 `customFallbackDisplayItems()`：受 `fallbackEnabled` 开关门控 + 远程禁用 host 门控；`id = "fallback_<host>"`（`URL(string: api)?.host`），`name` 用用户起的名字，`category = .api`，`api` 为原地址；按 id/api 去重；参考 `extractReferer(from:)` 补 referer；
+- 同步版 `fetchAllSourceDisplayItems()` 与异步版 `buildSourceDisplayItemsOffMain(... customFallbackItems:)`（调用方在 MainActor 先生成快照传入，避免非隔离闭包访问属性）都追加这批条目（同样按 id/api 去重）；
+- `nativeDetail(ids:name:)` 候选站点尾部追加 `allFallbackSites`（key `fallback_<host>`, type 1），保证切到自定义源后详情/播放能解析；
+- `saveCustomFallbackSites()` 末尾 `invalidateSourceDisplayCache()`；`fallbackEnabled.didSet` 追加缓存失效 + 发 `.spiderSitesDidUpdate` 通知；
+- `HomeView` 加 `.onReceive(.spiderSitesDidUpdate)` → 重拉 `fetchAllSourceDisplayItemsAsync` → `updateAllSources`，并在当前选中源已被删/隐藏时把 `selectedSource = nil`（回豆瓣）；`.onChange(of: showSourcePicker)` 打开浮层时再刷新一次。
+
+**Flutter（`lib/domain/usecases/content_browse_usecases.dart`、`lib/app.dart`、`home_page.dart`、`source_governance_usecases.dart`、`search_page.dart`；测试 2 个）**
+- `ContentBrowseUseCases` 新增可选构造参数 `customFallbackSites: List<FallbackSite> Function()?`（默认 null，旧测试零改动）；新增 `_customFallbackSiteConfigs()`：校验有效、`key = SourceGovernanceUseCases.fallbackKeyFor(api)`（`fallback_<host>`）、`type: 1`、`searchable: 1`、按 key/api 去重；
+- `_unifiedSites()` 末尾追加（按 key/同 api 去重，`categoryLabel` 自动归「API」分组）；`_resolve()` 在 allSources/网盘之后按同规则合成 `SiteConfig(type:1)`，选中后 `homeContent/categoryContent` 可解析；
+- `app.dart` 装配注入：`customFallbackSites: () => SourceGovernanceStore.instance.fallbackEnabled ? SourceGovernanceStore.instance.customFallbackSites : const <FallbackSite>[]`；
+- `home_page.dart`：`initState` 监听 `SourceGovernanceStore.instance`，`_onGovernanceChanged` 清 `_cachedSites` 并重拉；`dispose` 移除监听；`_loadSites()` 后若当前 `_siteKey` 不在新列表则回豆瓣（`_siteKey = null`）；`_switchSource()` 每次打开浮层前强制 `_cachedSites = null; await _loadSites();`；
+- `searchFallback` 新增 `excludeKeys: Set<String>`（默认空）；`search_page._collectExtraSources` 接收 `sites` 参数并排除 key 以 `fallback_` 开头、已并入逐源 `searchContent` 的源，避免同一自定义源一轮搜索被请求两次；
+- 新增单测（`content_browse_usecases_test.dart`）：自定义切片源并入 `listSites`（key/name/type/categoryLabel/api）、同 api 已在 allSources 或地址为空时不重复、`homeContent('fallback_caiji.nuue.vip')` 走 CMS 成功；（`source_governance_usecases_test.dart`）`excludeKeys` 命中排除不再请求、全部排除零请求。
+
+#### 18.7.3 编译与发布
+
+- `7dd24c530e`：Flutter Check ✅ success（17:20，含新增单测）+ Build IPA ✅ success（17:43，draft `v3.1669`）+ Build Release Assets ✅ success（17:59，五端齐整正式发布）。
+- **`v3.1669`** 正式版（`vbox-Ai/app`，2026-12-27 17:58:36 北京时间）：`vbox.ipa` 89.6MB sha256 `4e3e2de5…`、`vbox-v7a.apk` 148.6MB `d9ab8be5…`、`vbox-arm64.apk` 163.8MB `58794a01…`、`vbox-setup.exe` 261.1MB `f8110aa8…`、`vbox.dmg` 158.4MB `25196f0b…`。
+- 已知边界：同 host 不同路径的自定义源会因 `fallback_<host>` key 相同被去重为一条（沿用现有搜索合成 key 口径）；`SourceDiscoveryView` 页自身的 `allSources` 仍只在空时加载一次（首页切换源浮层走 `HomeView.allSources` 已实时刷新）。
