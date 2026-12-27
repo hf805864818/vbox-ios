@@ -899,3 +899,59 @@ class TvFocusStyle {
 - `7dd24c530e`：Flutter Check ✅ success（17:20，含新增单测）+ Build IPA ✅ success（17:43，draft `v3.1669`）+ Build Release Assets ✅ success（17:59，五端齐整正式发布）。
 - **`v3.1669`** 正式版（`vbox-Ai/app`，2026-12-27 17:58:36 北京时间）：`vbox.ipa` 89.6MB sha256 `4e3e2de5…`、`vbox-v7a.apk` 148.6MB `d9ab8be5…`、`vbox-arm64.apk` 163.8MB `58794a01…`、`vbox-setup.exe` 261.1MB `f8110aa8…`、`vbox.dmg` 158.4MB `25196f0b…`。
 - 已知边界：同 host 不同路径的自定义源会因 `fallback_<host>` key 相同被去重为一条（沿用现有搜索合成 key 口径）；`SourceDiscoveryView` 页自身的 `allSources` 仍只在空时加载一次（首页切换源浮层走 `HomeView.allSources` 已实时刷新）。
+
+
+### 18.8 自更新下载方案 A：自适应选源（2026-12-27，Flutter + iOS 两端）
+
+#### 18.8.1 动机
+
+- 旧 iOS `UpdateManager` / Flutter `Updater` 下载链的已知短板：
+  - 候选顺序固定 `gh-proxy.com` 打头（iOS `sessionPreferredHost` 仅进程内记忆，冷启动即重置）；
+  - 慢速切源阈值 10KB/s 持续 12s 过低过慢，代理「前期快、中段被限速」时不会换源；
+  - iOS `for try await byte in bytes` 在代理回响应头后挂死（零字节）时无看门狗；Flutter 已有 15s 无数据超时但重试逻辑分散；
+  - 切换没有滞回，可能两个源来回摇摆。
+- 故实施**方案 A：自适应选源**（不做方案 B 多源并发分片，不改 UI 公共接口）。
+
+#### 18.8.2 统一口径（两端一致）
+
+| 项 | 值 |
+|---|---|
+| 慢速绝对底线 | 30 KB/s（`30720` B/s） |
+| 慢速持续触发探测 | 4 s（`slowTolerance`） |
+| 切换后最短保持（防抖） | 6 s（`minSwitchHold`，按每次尝试开始计时） |
+| 挑战者优势倍数（滞回） | ≥ 1.3× 当前 EWMA 速度才切；若当前低于底线则更快即可切 |
+| 速度采样 | 每 1 s 滑动窗口 + EWMA（0.7/0.3） |
+| 段边界（epoch） | 每新下 6 MB 重新评估（`epochBytes`），且要求本次尝试已跑 ≥6 s、距上次探测 ≥ 5 s |
+| 挑战者探测 | 对当前偏移发 `Range: bytes=<offset>-<offset+256KB-1>`，**只认 206** 且非 HTML，≤900 ms 窗口估吞吐，总超时 3 s，并发探其余候选 |
+| 跨启动源口碑 | JSON 落盘 `source_stats.json`（`bps`/`updated_at`/`cooldown_until`/`fails`；key=代理前缀或 `direct`），不碰 UserDefaults / PrefsManager 契约键；429/403 冷却 10 分钟随口碑落盘 |
+| 切换方式 | 挑战者排最前、原源留队尾兜底；`.part` + `Range` 续传，进度不回退 |
+
+#### 18.8.3 Flutter 端（`lib/platform/update/updater.dart`、`test/platform/update/updater_test.dart`）
+
+- 新增内部类 `_SwitchSource(url)`、`_SourceStat`；新增可注入构造参数 `minSpeedBps`/`slowTolerance`/`minSwitchHold`/`challengerAdvantage`/`speedSampleInterval`/`epochBytes`（旧测试零改动兼容）；删除旧常量 `minSpeedBps=10240`、`slowTolerance=12s`；头部文档注释重写。
+- `download()`：`await _loadSourceStats()` → `_orderedCandidates`（冷却过滤 + EWMA 降序 + 会话源 ×1.15 + 直连垫底）→ 可选 `_raceCandidates` 首块竞速 → `while (candidates.isNotEmpty)` 逐源尝试；成功做 SHA-256 校验、`_recordSuccess`、`_rememberPreferredProxy`、`await _saveSourceStats()`；`on _SwitchSource` 把挑战者排最前、原源排尾；全败保存口碑并报错。
+- `_downloadTo(...)` 重写：`_client.send(req).timeout(20s)`；429/403 `_markCooldown`；非法状态码/HTML 判失败；`StreamIterator.moveNext().timeout` 零字节看门狗；≤150 ms 节流 `_emit`；每采样间隔算 `speedBps`/EWMA；`tooSlow || epochDone` 且满足 hold/probe 间隔 → `_pickChallenger` → 有更优 `throw _SwitchSource(better)`；响应提前结束判失败切源续传。
+- 新增 `_probeChallenger(url, offset)`（只收 206、非 HTML、256 KB/900 ms，`StreamIterator.cancel()` 收尾）与 `_pickChallenger(...)`（并发 `Future.wait`，滞回判定）。
+- 新增单测组 `方案 A：下载中探测挑战者 + 滞回切换 + 源口碑持久化`（3 例）：① 冷启动按 `source_stats.json` 高 EWMA 源优先；② 当前源慢、挑战者 206 更快 → 断点切换（验证 Range 偏移 > 0、最终文件字节一致、SHA-256 通过）；③ 挑战者忽略 Range 回 200 → 不切换，原源下完。
+
+#### 18.8.4 iOS 端（`vbox/Services/UpdateManager.swift`）
+
+- 顶层新增 `UpdateSourceStat: Codable`、`UpdateSwitchSourceError`、`UpdateIdleBox`（`@unchecked Sendable` 看门狗共享状态）。
+- `@MainActor class UpdateManager` 内新增常量（`minSpeedFloor`/`slowTolerance`/`minSwitchHold`/`challengerAdvantage`/`epochBytes`/`probeWindowBytes`/`probeTimeout`/`idleWatchdog=8s`/`rateLimitCooldownSeconds=600`）、`sourceStats` 与 `cooldownUntil`、`loadUpdateSourceStats()`/`saveUpdateSourceStats()`（JSON 落 `temporaryDirectory/source_stats.json`）、`recordSuccess`/`recordFailure`/`markCooldown`、`nonisolated static probeChallengerSpeed(url:offset:)`、`pickChallenger(challengers:offset:currentBps:)`。
+- `buildCandidateURLs(githubURLString:)`：过滤冷却代理（全冷却则退回完整池）→ 按口碑 EWMA 降序（同分保持默认顺序，会话源 ×1.15）→ 直连垫底。
+- `streamDownload(from:to:resumeeOffset:challengers:)` 重写：429/403 `markCooldown`；HTML/非 200/206 判失败；解析总量；仅 206 追加；每 0.25 s 更新进度；每 1 s 算速度/EWMA；`tooSlow || epochDone` 且满足 hold/probe 间隔 → `pickChallenger` 命中则 `throw UpdateSwitchSourceError(url:)`；**新增 8 s 零字节看门狗**（后台 Task 每 0.5 s 检查 `lastByteAt`，超时 `bytes.task.cancel()` 并转成 `-408` 错误）；响应提前结束抛 `-406` 切源续传；catch 里缓冲落盘、close 不变。
+- `performDownload(from:)` 重写：`loadUpdateSourceStats()` → `var remaining = buildCandidateURLs(...)` → `while !remaining.isEmpty` 逐源尝试；成功：SHA-256 校验 → 移到正式文件 → `sessionPreferredHost` 记忆 → `recordSuccess(bps=本次新增字节/本次耗时)` → `saveUpdateSourceStats()`；`catch let switchErr as UpdateSwitchSourceError`：挑战者插队首、原源入队尾；其余失败记录 `recordFailure` 并继续；全败保留 `.part` 与原报错文案 `"所有下载源均失败，请检查网络"`。
+- `vbox/Views/UpdateSheet.swift` 只读 `downloadSourceLabel`/`downloadStatusHint`/`downloadSpeedText` 等，无需改动。
+
+#### 18.8.5 提交与发布
+
+- `28803eb23c`：方案 A 主体（3 文件）→ Flutter Check 失败（4 条 info：`await_only_futures` ×2、`prefer_const_declarations`、`unnecessary_brace_in_string_interps`）。
+- `70e3959863`：修上述 4 条 → **Flutter Check ✅ success**（19:56，含新增 3 个单测）；Build IPA 随后失败（`UpdateManager.swift:748 error: expansion of macro 'error' requires leading '#'`，`catch is UpdateSwitchSourceError` 分支内 `(error as? ...)` 中 `error` 被 Swift 5.9+ 宏当宏名解析）。
+- `2a8ed74fcd`：改为 `catch let switchErr as UpdateSwitchSourceError` → Build IPA ✅ success（20:40，draft `v3.1671`）→ Build Release Assets 经 2 次 runner 容量 rerun 后成功。
+- **`v3.1671`** 正式版（`vbox-Ai/app`，2026-12-27 21:20:06 北京时间），五端 sha256：
+  - `vbox.ipa` 89.6MB `6879d06d0fa2740c633f0ea99c75de0078eaa5974d123a72f3089c08d78f7fdd`
+  - `vbox-arm64.apk` 163.8MB `7414cd1bf122ebcd12022a65f1ebb93ae4dea4314f7f74710b139f86a8c33d29`
+  - `vbox-v7a.apk` 148.6MB `875bee93b0baddeb780e3321e63a9f18461c0e249b205bb463656bab6d62079b`
+  - `vbox-setup.exe` 261.1MB `e8992d3e476096ab2a2638fdfd39cac27084a9a05948b816c32e4382b4ed1d2d`
+  - `vbox.dmg` 157.6MB `812961bc7daab0fe41df30f3b9e433154682bebc16d6cd5128fd2929dbb66fbf`
+- 已知边界：本机无 Dart/Swift 工具链，编译与单测全部由 GitHub Actions 验证；断点切换/零字节看门狗靠单测与逻辑审查覆盖，未做真机实测；挑战者探测为 256 KB 小窗估算，极慢链路上 900 ms 窗口可能样本不足（返回 nil 视为不可用，不切换）。
