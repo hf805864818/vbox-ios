@@ -437,8 +437,8 @@ class Updater extends ChangeNotifier {
         if (expected.isNotEmpty) {
           final String actual = await _sha256File(dest);
           if (actual != expected) {
-            if (await dest.existsSync()) await dest.delete();
-            if (await part.existsSync()) await part.delete();
+            if (dest.existsSync()) await dest.delete();
+            if (part.existsSync()) await part.delete();
             throw StateError('安装包 SHA-256 校验失败');
           }
         }

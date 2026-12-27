@@ -526,7 +526,7 @@ void main() {
       final String digest = sha256.convert(all).toString();
       final List<String> mainHosts = <String>[];
       final List<String> resumeRanges = <String>[];
-      final int probeWindow = Updater.probeWindowBytes;
+      const int probeWindow = Updater.probeWindowBytes;
 
       Stream<List<int>> slowCom() async* {
         int sent = 0;
@@ -563,7 +563,7 @@ void main() {
               contentLength: probeBytes.length,
               headers: <String, String>{
                 'content-type': 'application/octet-stream',
-                'content-range': 'bytes ${start}-${start + probeWindow - 1}/${all.length}',
+                'content-range': 'bytes $start-${start + probeWindow - 1}/${all.length}',
               },
             ));
           }
